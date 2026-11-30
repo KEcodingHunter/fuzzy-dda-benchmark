@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Node & Next.js
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+next-env.d.ts
+apps/web/next-env.d.ts
+*.tsbuildinfo
+
+# Vercel & Env
+.vercel/
+.env
+.env*.local
+
+# OS & Archive
+.DS_Store
+legacy/

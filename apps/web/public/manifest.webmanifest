@@ -1,0 +1,17 @@
+{
+  "name": "Fuzzy DDA Lab",
+  "short_name": "Fuzzy DDA",
+  "description": "Simulator & komparasi penyesuaian kesulitan gim (Mamdani, Tsukamoto, Sugeno).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1017",
+  "theme_color": "#0B1017",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
