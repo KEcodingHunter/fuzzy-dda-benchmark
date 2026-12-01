@@ -18,6 +18,7 @@ const config: Config = {
         'ink-secondary': 'var(--ink-secondary)',
         'ink-muted': 'var(--ink-muted)',
         accent: 'var(--accent-action)',
+        'accent-soft': 'var(--accent-soft)',
         'accent-ink': 'var(--accent-ink)',
         mamdani: 'var(--method-mamdani)',
         tsukamoto: 'var(--method-tsukamoto)',
@@ -27,12 +28,18 @@ const config: Config = {
         'zone-hard': 'var(--zone-hard)',
       },
       fontFamily: {
+        display: ['var(--font-display)', 'var(--font-sans)', 'system-ui', 'sans-serif'],
         sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
         mono: ['var(--font-mono)', 'ui-monospace', 'monospace'],
       },
       borderRadius: {
-        panel: '10px',
-        control: '6px',
+        panel: '14px',
+        card: '10px',
+        control: '8px',
+      },
+      boxShadow: {
+        instrument: 'var(--shadow-instrument)',
+        insetWell: 'var(--shadow-well)',
       },
     },
   },

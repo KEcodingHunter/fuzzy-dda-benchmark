@@ -1,9 +1,16 @@
 import type { Metadata, Viewport } from 'next'
-import { IBM_Plex_Sans, JetBrains_Mono } from 'next/font/google'
+import { JetBrains_Mono, Plus_Jakarta_Sans, Space_Grotesk } from 'next/font/google'
 import React from 'react'
 import './globals.css'
 
-const ibmPlexSans = IBM_Plex_Sans({
+const spaceGrotesk = Space_Grotesk({
+  subsets: ['latin'],
+  weight: ['500', '600', '700'],
+  variable: '--font-display',
+  display: 'swap',
+})
+
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-sans',
@@ -12,15 +19,15 @@ const ibmPlexSans = IBM_Plex_Sans({
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+  weight: ['400', '500', '600'],
   variable: '--font-mono',
   display: 'swap',
 })
 
 export const metadata: Metadata = {
-  title: 'Fuzzy DDA Lab — Mamdani, Tsukamoto & Sugeno',
+  title: 'Fuzzy DDA Lab · Mamdani, Tsukamoto & Sugeno',
   description:
-    'Kalkulator interaktif dan eksplorasi permukaan kontrol 2D/3D Dynamic Difficulty Adjustment berbasis Fuzzy Mamdani, Tsukamoto, dan Sugeno Orde-Nol.',
+    'Studio kalibrasi interaktif dan eksplorasi permukaan kontrol 2D/3D Dynamic Difficulty Adjustment berbasis Fuzzy Mamdani, Tsukamoto, dan Sugeno Orde-Nol.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/icon.svg',
@@ -31,7 +38,7 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
   },
   openGraph: {
-    title: 'Fuzzy DDA Lab — Mamdani, Tsukamoto & Sugeno',
+    title: 'Fuzzy DDA Lab · Mamdani, Tsukamoto & Sugeno',
     description:
       'Simulasi real-time penyesuaian kesulitan gim berbasis telemetri pemain pada grid aktif 100×101.',
     type: 'website',
@@ -41,7 +48,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0B1017',
+  themeColor: '#0A0E14',
 }
 
 export default function RootLayout({
@@ -53,13 +60,13 @@ export default function RootLayout({
     <html
       lang="id"
       data-theme="dark"
-      className={`${ibmPlexSans.variable} ${jetbrainsMono.variable}`}
+      className={`${spaceGrotesk.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <body>
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded focus:bg-accent focus:text-accent-ink focus:font-semibold"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-control focus:bg-accent focus:text-accent-ink focus:font-semibold"
         >
           Langsung ke konten utama
         </a>

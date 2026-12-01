@@ -2,21 +2,22 @@
 
 ![Next.js](https://img.shields.io/badge/Next.js-15.2-000000?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)
+![GSAP](https://img.shields.io/badge/GSAP-3.12-88CE02?logo=greensock&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-Python_3.12%2B-009688?logo=fastapi&logoColor=white)
 ![NumPy](https://img.shields.io/badge/NumPy-Scientific_Core-013243?logo=numpy&logoColor=white)
 ![Vercel](https://img.shields.io/badge/Vercel-Services-000000?logo=vercel)
 
 Aplikasi web untuk mensimulasikan dan membandingkan tiga metode logika fuzzy (**Fuzzy Mamdani**, **Fuzzy Tsukamoto**, dan **Fuzzy Sugeno Orde-Nol**) pada sistem *Dynamic Difficulty Adjustment* (DDA) video game berbasis telemetri pemain. Seluruh proses fuzzifikasi, inferensi aturan, hingga defuzzifikasi ditulis langsung menggunakan Python dan NumPy tanpa library logika fuzzy pihak ketiga.
 
-Antarmuka web dibangun dengan Next.js (App Router) dan TypeScript, sedangkan mesin perhitungannya berjalan di atas FastAPI. Pengunjung dapat mengubah nilai HP dan akurasi serangan secara langsung, melihat aturan fuzzy yang aktif, memutar peta permukaan kontrol 3D maupun 2D heatmap, serta mengunduh data simulasi ke berkas CSV.
+Antarmuka web dibangun dengan Next.js (App Router), TypeScript, Tailwind CSS, dan GSAP 3, sedangkan mesin perhitungannya berjalan di atas FastAPI. Pengunjung dapat mengubah nilai HP dan akurasi serangan secara langsung, mengamati perubahan kurva dan matriks 9 aturan dalam satu layar, memutar topografi 3D beserta kontur 2D, serta memutar simulasi gelombang pertempuran dan mengunduh datanya ke berkas CSV.
 
 ## Fitur
 
-- Kalkulator interaktif untuk menguji sisa HP pemain (`1%` sampai `100%`), akurasi serangan (`0%` sampai `100%`), dan *base damage* musuh. Nilai input tersimpan otomatis di query URL (`?hp=35&acc=68&dmg=20`) sehingga tautan pengujian bisa langsung dibagikan.
-- Peta permukaan kontrol `100x101` (`10.100` titik kombinasi) dalam dua mode tampilan: permukaan 3D yang dapat diputar menggunakan mouse atau sentuhan jari, serta peta 2D heatmap yang dapat diklik untuk memilih titik uji.
-- Rincian perhitungan untuk setiap input, meliputi matriks 9 aturan berimplikasi `MIN`, persentase bobot kontribusi aturan, perbandingan centroid diskrit 201 titik dengan integral kalkulus eksak pada Mamdani, serta representasi pecahan rasional (`fractions.Fraction`) pada Tsukamoto dan Sugeno.
-- Simulator gelombang pertempuran untuk mengamati respons kesulitan dan selisih antar-tahap (`|ΔZ|`) pada skenario 8 gelombang maupun lintasan acak terkendali (*seeded random walk*), dilengkapi unduhan CSV dari browser.
-- Tata letak responsif untuk ponsel, tablet, dan desktop dengan pilihan tema gelap atau terang serta dukungan instalasi Progressive Web App (PWA).
+- Studio kalibrasi terpadu untuk menguji sisa HP pemain (`1%` sampai `100%`), akurasi serangan (`0%` sampai `100%`), dan *base damage* musuh. Panel kontrol dilengkapi skala titik balik fuzzy, grafik osiloskop empat mode (irisan HP aktif, area agregasi Mamdani, fungsi keanggotaan input, dan irisan diagonal), serta matriks 9 aturan dan rincian substitusi defuzzifikasi langsung di halaman yang sama. Nilai input tersimpan otomatis di query URL (`?hp=35&acc=68&dmg=20`) sehingga tautan pengujian bisa langsung dibagikan.
+- Penjelajah permukaan kontrol `100x101` (`10.100` titik kombinasi) dalam dua mode: permukaan topografi 3D dengan pencahayaan normal permukaan yang dapat diputar lewat mouse atau sentuhan jari lengkap dengan transisi *morphing* GSAP antar-metode, serta peta 2D heatmap bilinear dengan garis kontur batas zona *Seimbang* (`Z = 45` dan `Z = 55`).
+- Verifikasi presisi matematis untuk setiap input, meliputi bobot kontribusi aturan berimplikasi `MIN`, perbandingan centroid diskrit 201 titik dengan integral kalkulus eksak pada Mamdani, serta representasi pecahan rasional (`fractions.Fraction`) pada Tsukamoto dan Sugeno.
+- Simulator gelombang pertempuran dengan tombol putar ulang interaktif untuk mengamati respons kesulitan dan selisih antar-tahap (`|ΔZ|`) pada skenario 8 gelombang maupun lintasan acak terkendali (*seeded random walk*), dilengkapi ekspor CSV langsung dari browser.
+- Tata letak responsif lintas perangkat (ponsel, tablet, dan desktop) dengan tema gelap serta terang berstandar kontras WCAG AA, dukungan `prefers-reduced-motion`, dan instalasi Progressive Web App (PWA).
 
 ## Model matematika
 
@@ -56,7 +57,7 @@ Frontend melayani antarmuka interaktif serta memuat matriks statis `100x101` dar
 ```mermaid
 flowchart LR
     Client["Browser / PWA"] --> Router["Vercel Router (vercel.json)"]
-    Router -->|"/*"| Web["apps/web (Next.js + TypeScript)"]
+    Router -->|"/*"| Web["apps/web (Next.js + TypeScript + GSAP)"]
     Router -->|"/api/*"| Api["apps/api (FastAPI + Pydantic V2)"]
     Web --> StaticGrid["public/data/surface-100x101.json"]
     Api --> Core["engine/fuzzy_engine.py (Python + NumPy)"]
@@ -74,7 +75,7 @@ fuzzy-dda-benchmark/
 │   │   └── engine/
 │   │       ├── fuzzy_engine.py        # Implementasi Mamdani, Tsukamoto, dan Sugeno
 │   │       └── service.py             # Layanan evaluasi titik, irisan 2D, dan gelombang
-│   └── web/                           # Frontend Next.js (TypeScript + Tailwind CSS)
+│   └── web/                           # Frontend Next.js (TypeScript + Tailwind CSS + GSAP)
 │       ├── package.json
 │       ├── tsconfig.json
 │       ├── tailwind.config.ts
@@ -85,13 +86,13 @@ fuzzy-dda-benchmark/
 │       │       └── surface-100x101.json
 │       └── src/
 │           ├── app/                   # App Router layout, halaman utama, loading & error
-│           ├── components/            # Komponen kalkulator, permukaan 2D/3D, aturan, gelombang
+│           ├── components/            # Studio kalkulator, permukaan 2D/3D, aturan, simulator
 │           ├── lib/                   # Klien API, kalkulasi pratinjau instan, dan ekspor CSV
 │           ├── constants.ts
 │           └── types.ts
 └── scripts/
     ├── generate_web_data.py           # Skrip pembangkit data surface-100x101.json
-    └── verify_project.py              # Skrip pengujian otomatis backend dan struktur frontend
+    └── verify_project.py              # Skrip pengujian otomatis backend, kontras, dan frontend
 ```
 
 ## Endpoint API

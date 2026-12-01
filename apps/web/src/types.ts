@@ -2,7 +2,7 @@ export type MethodKey = 'Mamdani' | 'Tsukamoto' | 'Sugeno'
 
 export type DDAZone = 'Dipermudah' | 'Seimbang' | 'Dipersulit'
 
-export type ActiveTab = 'sandbox' | 'surface' | 'rules' | 'waves'
+export type ActiveTab = 'sandbox' | 'surface' | 'waves'
 
 export interface TelemetryInputState {
   hp: number

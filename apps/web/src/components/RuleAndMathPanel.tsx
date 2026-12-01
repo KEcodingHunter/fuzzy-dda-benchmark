@@ -1,7 +1,12 @@
 'use client'
 
-import React from 'react'
-import type { InferPointResponse, RuleTraceItem } from '../types'
+import { useGSAP } from '@gsap/react'
+import gsap from 'gsap'
+import React, { useRef, useState } from 'react'
+import type { InferPointResponse, MethodKey, RuleTraceItem } from '../types'
+import { SegmentedControl, type SegmentedOption } from './SegmentedControl'
+
+gsap.registerPlugin(useGSAP)
 
 interface RuleAndMathPanelProps {
   result: InferPointResponse
@@ -10,200 +15,379 @@ interface RuleAndMathPanelProps {
 const HP_TERMS: ReadonlyArray<'Kritis' | 'Normal' | 'Aman'> = ['Kritis', 'Normal', 'Aman']
 const ACC_TERMS: ReadonlyArray<'Buruk' | 'Cukup' | 'Tajam'> = ['Buruk', 'Cukup', 'Tajam']
 
-function outBadgeColor(label: RuleTraceItem['then_z']): string {
-  if (label === 'Dipermudah') return 'text-zone-easy'
-  if (label === 'Seimbang') return 'text-zone-flow'
-  return 'text-zone-hard'
+const PROOF_TABS: ReadonlyArray<SegmentedOption<MethodKey>> = [
+  { value: 'Mamdani', label: 'Mamdani', dotColor: 'var(--method-mamdani)' },
+  { value: 'Tsukamoto', label: 'Tsukamoto', dotColor: 'var(--method-tsukamoto)' },
+  { value: 'Sugeno', label: 'Sugeno', dotColor: 'var(--method-sugeno)' },
+]
+
+function consequentColor(label: RuleTraceItem['then_z']): {
+  text: string
+  bar: string
+} {
+  if (label === 'Dipermudah') {
+    return { text: 'text-zone-easy', bar: 'var(--zone-easy)' }
+  }
+  if (label === 'Seimbang') {
+    return { text: 'text-zone-flow', bar: 'var(--zone-flow)' }
+  }
+  return { text: 'text-zone-hard', bar: 'var(--zone-hard)' }
 }
 
 export function RuleAndMathPanel({ result }: RuleAndMathPanelProps): React.JSX.Element {
+  const [proofMethod, setProofMethod] = useState<MethodKey>('Mamdani')
+  const [selectedRuleId, setSelectedRuleId] = useState<string | null>(null)
+
+  const panelRef = useRef<HTMLDivElement | null>(null)
+  const prevActiveIdsRef = useRef<Set<string>>(
+    new Set(result.rules.filter((r) => r.active).map((r) => r.id)),
+  )
+
   const ruleMap = new Map<string, RuleTraceItem>()
   for (const r of result.rules) {
     ruleMap.set(`${r.if_hp}-${r.and_acc}`, r)
   }
 
   const activeRules = result.rules.filter((r) => r.active)
+  const inspectedRule =
+    result.rules.find((r) => r.id === selectedRuleId) ?? activeRules[0] ?? result.rules[0]
+
+  // GSAP Firing Bars & Ignition Pulse when a rule transitions from inactive -> active
+  useGSAP(
+    () => {
+      const root = panelRef.current
+      if (!root) return
+
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+      const nextActiveSet = new Set<string>()
+      for (const r of result.rules) {
+        if (r.active) nextActiveSet.add(r.id)
+
+        const bar = root.querySelector<HTMLElement>(`[data-rule-bar="${r.id}"]`)
+        if (bar) {
+          gsap.to(bar, {
+            scaleX: Math.min(Math.max(r.weight_pct / 100, 0), 1),
+            duration: prefersReduced ? 0 : 0.28,
+            ease: 'power3.out',
+            overwrite: 'auto',
+          })
+        }
+
+        if (!prefersReduced && r.active && !prevActiveIdsRef.current.has(r.id)) {
+          const cell = root.querySelector<HTMLElement>(`[data-rule-cell="${r.id}"]`)
+          if (cell) {
+            gsap.fromTo(
+              cell,
+              { scale: 0.975 },
+              { scale: 1, duration: 0.28, ease: 'power2.out', clearProps: 'transform' },
+            )
+          }
+        }
+      }
+
+      prevActiveIdsRef.current = nextActiveSet
+    },
+    { scope: panelRef, dependencies: [result.rules] },
+  )
 
   return (
-    <div className="space-y-5">
-      {/* 3x3 Visual Rule Matrix */}
+    <div ref={panelRef} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      {/* Left 7 Cols: Interactive 3x3 Rule Firing Matrix */}
       <section
         aria-labelledby="heading-rule-matrix"
-        className="bg-panel border border-line rounded-panel p-4 sm:p-5"
+        className="xl:col-span-7 instrument-surface p-4 sm:p-5 space-y-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 id="heading-rule-matrix" className="text-base font-semibold text-ink">
-            Matriks 9 Aturan Fuzzy (Implikasi MIN)
-          </h2>
-          <span className="text-xs font-mono text-ink-secondary tabular-nums">
-            Aktif: {result.active_rule_count}/9 · Σα = {result.sum_alpha.toFixed(4)}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 id="heading-rule-matrix" className="text-base font-bold text-ink">
+              Matriks 9 Aturan Fuzzy (Implikasi MIN)
+            </h2>
+            <p className="text-xs text-ink-muted">
+              α = min(μ_HP, μ_Akurasi) · Klik sel aturan untuk melihat substitusi
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded bg-recess border border-line text-xs font-mono text-ink-secondary tabular-nums">
+            Aktif {result.active_rule_count}/9 · Σα {result.sum_alpha.toFixed(4)}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-xs min-w-[520px]">
-            <thead>
-              <tr>
-                <th className="p-2 text-left text-ink-muted font-medium border border-line bg-recess">
-                  HP \ Akurasi
-                </th>
-                {ACC_TERMS.map((accTerm) => (
-                  <th
-                    key={accTerm}
-                    className="p-2 text-left text-ink font-semibold border border-line bg-recess font-mono tabular-nums"
-                  >
-                    {accTerm} (μ={result.fuzzification.acc[accTerm].toFixed(2)})
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {HP_TERMS.map((hpTerm) => (
-                <tr key={hpTerm}>
-                  <th className="p-2 text-left text-ink font-semibold border border-line bg-recess font-mono tabular-nums">
-                    {hpTerm}
-                    <span className="block text-ink-muted font-normal">
-                      μ={result.fuzzification.hp[hpTerm].toFixed(2)}
-                    </span>
-                  </th>
-                  {ACC_TERMS.map((accTerm) => {
-                    const cell = ruleMap.get(`${hpTerm}-${accTerm}`)
-                    if (!cell) return <td key={accTerm} className="border border-line" />
-                    return (
-                      <td
-                        key={accTerm}
-                        className={`p-3 border align-top transition-colors ${
-                          cell.active
-                            ? 'bg-elevated border-accent'
-                            : 'bg-panel border-line opacity-60'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="font-mono font-bold text-ink">{cell.id}</span>
-                          <span className={`font-semibold ${outBadgeColor(cell.then_z)}`}>
-                            {cell.then_z}
-                          </span>
-                        </div>
-                        <div className="font-mono tabular-nums text-ink-secondary flex justify-between">
-                          <span>α = {cell.alpha.toFixed(4)}</span>
-                          <span>{cell.weight_pct.toFixed(1)}%</span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 w-full bg-recess rounded overflow-hidden">
-                          <div
-                            className="h-full bg-accent transition-all duration-150"
-                            style={{ width: `${Math.min(cell.weight_pct, 100)}%` }}
-                          />
-                        </div>
-                      </td>
-                    )
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {/* Column Headers (Akurasi) */}
+        <div className="space-y-2">
+          <div className="grid grid-cols-12 gap-2 items-end text-xs font-mono tabular-nums">
+            <div className="col-span-3 text-[11px] text-ink-muted px-2 py-1">HP \ Akurasi</div>
+            {ACC_TERMS.map((accTerm) => {
+              const mu = result.fuzzification.acc[accTerm]
+              return (
+                <div
+                  key={accTerm}
+                  className={`col-span-3 px-2.5 py-1.5 rounded-control border text-center ${
+                    mu > 0
+                      ? 'bg-recess border-line-strong text-ink font-semibold'
+                      : 'bg-recess/50 border-line text-ink-muted'
+                  }`}
+                >
+                  <span className="font-sans block text-xs">{accTerm}</span>
+                  <span className="text-[11px]">μ={mu.toFixed(2)}</span>
+                </div>
+              )
+            })}
+          </div>
+
+          {/* 3 Rows (HP) x 3 Rule Pads */}
+          {HP_TERMS.map((hpTerm) => {
+            const muHp = result.fuzzification.hp[hpTerm]
+            return (
+              <div key={hpTerm} className="grid grid-cols-12 gap-2 items-stretch">
+                {/* Row Header */}
+                <div
+                  className={`col-span-3 px-2.5 py-2 rounded-control border flex flex-col justify-center font-mono tabular-nums ${
+                    muHp > 0
+                      ? 'bg-recess border-line-strong text-ink font-semibold'
+                      : 'bg-recess/50 border-line text-ink-muted'
+                  }`}
+                >
+                  <span className="font-sans text-xs">{hpTerm}</span>
+                  <span className="text-[11px]">μ={muHp.toFixed(2)}</span>
+                </div>
+
+                {/* 3 Rule Cells */}
+                {ACC_TERMS.map((accTerm) => {
+                  const cell = ruleMap.get(`${hpTerm}-${accTerm}`)
+                  if (!cell) return <div key={accTerm} className="col-span-3" />
+                  const colors = consequentColor(cell.then_z)
+                  const isSelected = inspectedRule?.id === cell.id
+
+                  return (
+                    <button
+                      key={cell.id}
+                      type="button"
+                      data-rule-cell={cell.id}
+                      onClick={() => setSelectedRuleId(cell.id)}
+                      className={`col-span-3 p-2.5 rounded-control border text-left flex flex-col justify-between gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        cell.active
+                          ? isSelected
+                            ? 'bg-elevated border-accent shadow-sm'
+                            : 'bg-elevated/85 border-line-strong hover:border-accent/70'
+                          : isSelected
+                            ? 'bg-recess border-line-strong text-ink-secondary'
+                            : 'bg-recess/80 border-line text-ink-muted hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-mono text-xs font-bold text-ink">{cell.id}</span>
+                        <span className={`text-[11px] font-semibold truncate ${colors.text}`}>
+                          {cell.then_z}
+                        </span>
+                      </div>
+
+                      <div className="font-mono text-[11px] tabular-nums flex items-baseline justify-between gap-1 text-ink-secondary">
+                        <span>α {cell.alpha.toFixed(2)}</span>
+                        <span className="text-ink-muted">{cell.weight_pct.toFixed(0)}%</span>
+                      </div>
+
+                      <div className="h-1.5 w-full rounded-full bg-canvas/70 overflow-hidden">
+                        <div
+                          data-rule-bar={cell.id}
+                          className="h-full w-full origin-left will-change-transform rounded-full"
+                          style={{
+                            transform: `scaleX(${Math.min(cell.weight_pct / 100, 1)})`,
+                            backgroundColor: colors.bar,
+                          }}
+                        />
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          })}
         </div>
+
+        {/* Selected Rule Micro-Inspector */}
+        {inspectedRule && (
+          <div className="instrument-well px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+            <span className="text-ink">
+              <strong>{inspectedRule.id}</strong>: IF HP {inspectedRule.if_hp} (
+              {inspectedRule.mu_hp.toFixed(2)}) AND Acc {inspectedRule.and_acc} (
+              {inspectedRule.mu_acc.toFixed(2)}) → <strong>{inspectedRule.then_z}</strong>
+            </span>
+            <span className="text-ink-secondary">
+              α = {inspectedRule.alpha.toFixed(4)} · z_Tsu = {inspectedRule.tsukamoto_z.toFixed(2)} ·
+              k_Sug = {inspectedRule.sugeno_k}
+            </span>
+          </div>
+        )}
       </section>
 
-      {/* Dynamic Defuzzification Breakdown */}
+      {/* Right 5 Cols: Live Defuzzification Substitution Ledger */}
       <section
         aria-labelledby="heading-defuzz-breakdown"
-        className="bg-panel border border-line rounded-panel p-4 sm:p-5"
+        className="xl:col-span-5 instrument-surface p-4 sm:p-5 space-y-4"
       >
-        <h2 id="heading-defuzz-breakdown" className="text-base font-semibold text-ink mb-4">
-          Substitusi Defuzzifikasi (HP = {result.inputs.hp}%, Akurasi = {result.inputs.acc}%)
-        </h2>
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="heading-defuzz-breakdown" className="text-base font-bold text-ink">
+              Substitusi Defuzzifikasi
+            </h2>
+            <span className="font-mono text-xs text-ink-muted tabular-nums">
+              ({result.inputs.hp}%, {result.inputs.acc}%)
+            </span>
+          </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 font-mono text-xs tabular-nums">
-          {/* Mamdani */}
-          <div className="bg-recess border border-line rounded-control p-3.5 space-y-2">
-            <h3 className="text-sm font-sans font-semibold text-mamdani">Fuzzy Mamdani</h3>
-            <div className="text-ink-muted">
-              Potong MAX: Mudah={result.methods.Mamdani.max_clipping.Dipermudah.toFixed(2)}, Seimbang=
-              {result.methods.Mamdani.max_clipping.Seimbang.toFixed(2)}, Sulit=
-              {result.methods.Mamdani.max_clipping.Dipersulit.toFixed(2)}
+          <SegmentedControl
+            options={PROOF_TABS}
+            value={proofMethod}
+            onChange={setProofMethod}
+            ariaLabel="Pilih rincian rumus metode"
+            size="sm"
+            variant="surface"
+          />
+        </div>
+
+        {proofMethod === 'Mamdani' && (
+          <div className="instrument-well p-4 space-y-3 font-mono text-xs tabular-nums">
+            <div className="space-y-1.5">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                1. Pemotongan Himpunan Output (Agregasi MAX)
+              </span>
+              <div className="grid grid-cols-3 gap-2 pt-0.5">
+                {(
+                  [
+                    ['Mudah', result.methods.Mamdani.max_clipping.Dipermudah],
+                    ['Seimbang', result.methods.Mamdani.max_clipping.Seimbang],
+                    ['Sulit', result.methods.Mamdani.max_clipping.Dipersulit],
+                  ] as const
+                ).map(([lbl, val]) => (
+                  <div key={lbl} className="bg-panel border border-line rounded px-2.5 py-1.5">
+                    <span className="text-ink-muted block text-[11px]">{lbl}</span>
+                    <span className="text-ink font-semibold">{val.toFixed(4)}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="pt-2 border-t border-line space-y-1 text-ink-secondary">
+
+            <div className="pt-2.5 border-t border-line space-y-1.5 text-ink-secondary">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                2. Centroid Diskrit (201 Titik, Δz = 0.5) vs Kalkulus Eksak
+              </span>
               <div className="flex justify-between">
-                <span>Σ(z · μ)</span>
-                <span>{result.methods.Mamdani.numerator.toFixed(4)}</span>
+                <span>Σ(z · μ_agg(z))</span>
+                <span className="text-ink">{result.methods.Mamdani.numerator.toFixed(4)}</span>
               </div>
               <div className="flex justify-between">
-                <span>Σ μ(z)</span>
-                <span>{result.methods.Mamdani.denominator.toFixed(4)}</span>
+                <span>Σ μ_agg(z)</span>
+                <span className="text-ink">{result.methods.Mamdani.denominator.toFixed(4)}</span>
               </div>
-              <div className="flex justify-between font-bold text-ink">
-                <span>Z Centroid (201 ttk)</span>
+              <div className="flex justify-between pt-1.5 border-t border-line font-bold text-mamdani text-sm">
+                <span>Z Centroid</span>
                 <span>{result.methods.Mamdani.z.toFixed(4)}</span>
               </div>
               <div className="flex justify-between text-ink-muted">
-                <span>Z Kalkulus Eksak</span>
+                <span>Integral Piecewise Eksak</span>
                 <span>{result.methods.Mamdani.z_exact.toFixed(4)}</span>
+              </div>
+              <div className="flex justify-between text-ink-muted">
+                <span>Galat Diskretisasi |ΔZ|</span>
+                <span>{result.methods.Mamdani.discretization_error.toFixed(4)}</span>
               </div>
             </div>
           </div>
+        )}
 
-          {/* Tsukamoto */}
-          <div className="bg-recess border border-line rounded-control p-3.5 space-y-2">
-            <h3 className="text-sm font-sans font-semibold text-tsukamoto">Fuzzy Tsukamoto</h3>
-            <ul className="space-y-1 text-ink-muted">
-              {activeRules.map((r) => (
-                <li key={r.id} className="flex justify-between">
-                  <span>
-                    {r.id}: α={r.alpha.toFixed(2)} × z={r.tsukamoto_z.toFixed(1)}
-                  </span>
-                  <span>{r.tsukamoto_prod.toFixed(3)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="pt-2 border-t border-line space-y-1 text-ink-secondary">
+        {proofMethod === 'Tsukamoto' && (
+          <div className="instrument-well p-4 space-y-3 font-mono text-xs tabular-nums">
+            <div className="space-y-1.5">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                1. Inversi Monoton Linier per Aturan Aktif
+              </span>
+              <ul className="space-y-1.5">
+                {activeRules.map((r) => (
+                  <li
+                    key={r.id}
+                    className="bg-panel border border-line rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
+                  >
+                    <span className="text-ink-secondary">
+                      <strong className="text-ink">{r.id}</strong>: α={r.alpha.toFixed(3)} × z=
+                      {r.tsukamoto_z.toFixed(2)}
+                    </span>
+                    <span className="font-semibold text-ink">{r.tsukamoto_prod.toFixed(4)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="pt-2.5 border-t border-line space-y-1.5 text-ink-secondary">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                2. Rata-Rata Terbobot & Pecahan Rasional Eksak
+              </span>
               <div className="flex justify-between">
-                <span>Σ(α · z) / Σα</span>
-                <span>
-                  {result.methods.Tsukamoto.numerator.toFixed(3)} / {result.sum_alpha.toFixed(3)}
-                </span>
+                <span>Σ(α_i · z_i)</span>
+                <span className="text-ink">{result.methods.Tsukamoto.numerator.toFixed(4)}</span>
               </div>
-              <div className="flex justify-between font-bold text-ink">
+              <div className="flex justify-between">
+                <span>Σ α_i</span>
+                <span className="text-ink">{result.sum_alpha.toFixed(4)}</span>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-line font-bold text-tsukamoto text-sm">
                 <span>Z Terbobot</span>
                 <span>{result.methods.Tsukamoto.z.toFixed(4)}</span>
               </div>
               <div className="flex justify-between text-ink-muted">
-                <span>Pecahan Rasional</span>
-                <span>{result.methods.Tsukamoto.fraction_str}</span>
+                <span>Pecahan Rasional (p/q)</span>
+                <span className="text-ink">{result.methods.Tsukamoto.fraction_str}</span>
               </div>
             </div>
           </div>
+        )}
 
-          {/* Sugeno */}
-          <div className="bg-recess border border-line rounded-control p-3.5 space-y-2">
-            <h3 className="text-sm font-sans font-semibold text-sugeno">Fuzzy Sugeno Orde-Nol</h3>
-            <ul className="space-y-1 text-ink-muted">
-              {activeRules.map((r) => (
-                <li key={r.id} className="flex justify-between">
-                  <span>
-                    {r.id}: α={r.alpha.toFixed(2)} × k={r.sugeno_k.toFixed(0)}
-                  </span>
-                  <span>{r.sugeno_prod.toFixed(3)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="pt-2 border-t border-line space-y-1 text-ink-secondary">
+        {proofMethod === 'Sugeno' && (
+          <div className="instrument-well p-4 space-y-3 font-mono text-xs tabular-nums">
+            <div className="space-y-1.5">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                1. Evaluasi Konstanta Singleton k ∈ [20, 50, 80]
+              </span>
+              <ul className="space-y-1.5">
+                {activeRules.map((r) => (
+                  <li
+                    key={r.id}
+                    className="bg-panel border border-line rounded px-2.5 py-1.5 flex items-center justify-between gap-2"
+                  >
+                    <span className="text-ink-secondary">
+                      <strong className="text-ink">{r.id}</strong>: α={r.alpha.toFixed(3)} × k=
+                      {r.sugeno_k}
+                    </span>
+                    <span className="font-semibold text-ink">{r.sugeno_prod.toFixed(4)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="pt-2.5 border-t border-line space-y-1.5 text-ink-secondary">
+              <span className="font-sans text-xs font-semibold text-ink-secondary block">
+                2. Rata-Rata Terbobot & Pecahan Rasional Eksak
+              </span>
               <div className="flex justify-between">
-                <span>Σ(α · k) / Σα</span>
-                <span>
-                  {result.methods.Sugeno.numerator.toFixed(3)} / {result.sum_alpha.toFixed(3)}
-                </span>
+                <span>Σ(α_i · k_i)</span>
+                <span className="text-ink">{result.methods.Sugeno.numerator.toFixed(4)}</span>
               </div>
-              <div className="flex justify-between font-bold text-ink">
+              <div className="flex justify-between">
+                <span>Σ α_i</span>
+                <span className="text-ink">{result.sum_alpha.toFixed(4)}</span>
+              </div>
+              <div className="flex justify-between pt-1.5 border-t border-line font-bold text-sugeno text-sm">
                 <span>Z Singleton</span>
                 <span>{result.methods.Sugeno.z.toFixed(4)}</span>
               </div>
               <div className="flex justify-between text-ink-muted">
-                <span>Pecahan Rasional</span>
-                <span>{result.methods.Sugeno.fraction_str}</span>
+                <span>Pecahan Rasional (p/q)</span>
+                <span className="text-ink">{result.methods.Sugeno.fraction_str}</span>
               </div>
             </div>
           </div>
-        </div>
+        )}
       </section>
     </div>
   )
