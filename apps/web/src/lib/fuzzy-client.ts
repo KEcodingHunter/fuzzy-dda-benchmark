@@ -393,17 +393,119 @@ export function evaluatePointInstant(
   }
 }
 
-export function inferQuickTriplet(hp: number, acc: number): {
+// Precomputed 201-point output membership lookup tables (Δz = 0.5) for zero-allocation fast evaluation
+const Z_GRID_LEN = 201
+const Z_VALS = new Float64Array(Z_GRID_LEN)
+const LS_GRID = new Float64Array(Z_GRID_LEN)
+const TRI_GRID = new Float64Array(Z_GRID_LEN)
+const RS_GRID = new Float64Array(Z_GRID_LEN)
+for (let k = 0; k < Z_GRID_LEN; k++) {
+  const z = k * 0.5
+  Z_VALS[k] = z
+  LS_GRID[k] = leftShoulder(z)
+  TRI_GRID[k] = triangular(z)
+  RS_GRID[k] = rightShoulder(z)
+}
+
+export function inferQuickTriplet(hpRaw: number, accRaw: number): {
   mamdani: number
   tsukamoto: number
   sugeno: number
 } {
-  const res = evaluatePointInstant(hp, acc, 20)
-  return {
-    mamdani: res.methods.Mamdani.z,
-    tsukamoto: res.methods.Tsukamoto.z,
-    sugeno: res.methods.Sugeno.z,
+  const hp = Math.min(Math.max(hpRaw, 1), 100)
+  const acc = Math.min(Math.max(accRaw, 0), 100)
+
+  const h0 = leftShoulder(hp)
+  const h1 = triangular(hp)
+  const h2 = rightShoulder(hp)
+
+  const a0 = leftShoulder(acc)
+  const a1 = triangular(acc)
+  const a2 = rightShoulder(acc)
+
+  // Inline 9-rule MIN inference (zero object allocations)
+  const r1 = h0 < a0 ? h0 : a0 // Dipermudah
+  const r2 = h0 < a1 ? h0 : a1 // Dipermudah
+  const r3 = h0 < a2 ? h0 : a2 // Seimbang
+  const r4 = h1 < a0 ? h1 : a0 // Dipermudah
+  const r5 = h1 < a1 ? h1 : a1 // Seimbang
+  const r6 = h1 < a2 ? h1 : a2 // Dipersulit
+  const r7 = h2 < a0 ? h2 : a0 // Seimbang
+  const r8 = h2 < a1 ? h2 : a1 // Dipersulit
+  const r9 = h2 < a2 ? h2 : a2 // Dipersulit
+
+  const sumAlpha = r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9
+  if (sumAlpha <= 0) {
+    return { mamdani: 50, tsukamoto: 50, sugeno: 50 }
   }
+
+  // Tsukamoto weighted average
+  const tsuNum =
+    r1 * (50 - 50 * r1) +
+    r2 * (50 - 50 * r2) +
+    r3 * (25 + 50 * r3) +
+    r4 * (50 - 50 * r4) +
+    r5 * (25 + 50 * r5) +
+    r6 * (50 + 50 * r6) +
+    r7 * (25 + 50 * r7) +
+    r8 * (50 + 50 * r8) +
+    r9 * (50 + 50 * r9)
+
+  // Sugeno Zero-Order weighted average (k = 20, 50, 80)
+  const sugNum =
+    (r1 + r2 + r4) * 20 +
+    (r3 + r5 + r7) * 50 +
+    (r6 + r8 + r9) * 80
+
+  // Mamdani MAX clipping + 201-point centroid via precomputed LUT
+  let cEasy = r1
+  if (r2 > cEasy) cEasy = r2
+  if (r4 > cEasy) cEasy = r4
+
+  let cFlow = r3
+  if (r5 > cFlow) cFlow = r5
+  if (r7 > cFlow) cFlow = r7
+
+  let cHard = r6
+  if (r8 > cHard) cHard = r8
+  if (r9 > cHard) cHard = r9
+
+  let mamNum = 0
+  let mamDen = 0
+  for (let k = 0; k < Z_GRID_LEN; k++) {
+    const m0 = cEasy < LS_GRID[k] ? cEasy : LS_GRID[k]
+    const m1 = cFlow < TRI_GRID[k] ? cFlow : TRI_GRID[k]
+    const m2 = cHard < RS_GRID[k] ? cHard : RS_GRID[k]
+    let mu = m0 > m1 ? m0 : m1
+    if (m2 > mu) mu = m2
+    mamNum += Z_VALS[k] * mu
+    mamDen += mu
+  }
+
+  return {
+    mamdani: roundTo(mamDen > 0 ? mamNum / mamDen : 50, 4),
+    tsukamoto: roundTo(tsuNum / sumAlpha, 4),
+    sugeno: roundTo(sugNum / sumAlpha, 4),
+  }
+}
+
+let cachedDiagonalSeries: SliceResponse['diagonal'] | null = null
+
+function getDiagonalSeries(): SliceResponse['diagonal'] {
+  if (cachedDiagonalSeries) return cachedDiagonalSeries
+  const dAxis: number[] = []
+  const dM: number[] = []
+  const dT: number[] = []
+  const dS: number[] = []
+  for (let v = 1; v <= 100; v++) {
+    dAxis.push(v)
+    const r = inferQuickTriplet(v, v)
+    dM.push(r.mamdani)
+    dT.push(r.tsukamoto)
+    dS.push(r.sugeno)
+  }
+  cachedDiagonalSeries = { axis: dAxis, Mamdani: dM, Tsukamoto: dT, Sugeno: dS }
+  return cachedDiagonalSeries
 }
 
 export function evaluateSliceInstant(hpFixed: number): SliceResponse {
@@ -420,22 +522,10 @@ export function evaluateSliceInstant(hpFixed: number): SliceResponse {
     sS.push(r.sugeno)
   }
 
-  const dAxis: number[] = []
-  const dM: number[] = []
-  const dT: number[] = []
-  const dS: number[] = []
-  for (let v = 1; v <= 100; v++) {
-    dAxis.push(v)
-    const r = inferQuickTriplet(v, v)
-    dM.push(r.mamdani)
-    dT.push(r.tsukamoto)
-    dS.push(r.sugeno)
-  }
-
   return {
     hp_fixed: roundTo(hp, 2),
     slice_x2: { axis: x2Axis, Mamdani: sM, Tsukamoto: sT, Sugeno: sS },
-    diagonal: { axis: dAxis, Mamdani: dM, Tsukamoto: dT, Sugeno: dS },
+    diagonal: getDiagonalSeries(),
   }
 }
 

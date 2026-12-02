@@ -29,13 +29,13 @@ const METHOD_OPTIONS: ReadonlyArray<SegmentedOption<MethodKey>> = [
   { value: 'Sugeno', label: 'Sugeno', dotColor: 'var(--method-sugeno)' },
 ]
 
-// Non-slop scientific Mineral-to-Ochre perceptual colormap (zero purple/neon)
+// Non-slop scientific Mineral-to-Ochre perceptual colormap
 const COLOR_STOPS: ReadonlyArray<[number, number, number]> = [
-  [14, 34, 53],
-  [27, 79, 101],
-  [42, 133, 123],
-  [196, 155, 69],
-  [242, 212, 105],
+  [21, 44, 64],
+  [35, 89, 109],
+  [54, 140, 130],
+  [198, 160, 78],
+  [239, 212, 118],
 ]
 
 function sampleColormapRgb(z: number, shade: number = 1): [number, number, number] {
@@ -85,6 +85,8 @@ export function SurfaceExplorer({
   const rootRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const offscreenRef = useRef<HTMLCanvasElement | null>(null)
+  const heatmapCacheKeyRef = useRef<string>('')
+  const rafIdRef = useRef<number | null>(null)
 
   // Mutable animation state driven at 60fps by GSAP without React state thrashing
   const camRef = useRef<{ az: number; el: number }>({ az: -132, el: 27 })
@@ -145,19 +147,24 @@ export function SurfaceExplorer({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1
     const cssW = canvas.clientWidth || 720
-    const cssH = canvas.clientHeight || 430
-    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-      canvas.width = Math.round(cssW * dpr)
-      canvas.height = Math.round(cssH * dpr)
+    const cssH = canvas.clientHeight || 420
+    const isMobile = cssW < 640
+    const maxDpr = isMobile ? 1.5 : 2
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, maxDpr) : 1
+
+    const targetW = Math.round(cssW * dpr)
+    const targetH = Math.round(cssH * dpr)
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW
+      canvas.height = targetH
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, cssW, cssH)
 
     const isLight = theme === 'light'
-    const textCol = isLight ? '#334155' : '#94a3b8'
-    const gridCol = isLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(148, 163, 184, 0.16)'
+    const textCol = isLight ? '#484e59' : '#9ca3b2'
+    const gridCol = isLight ? 'rgba(35, 38, 43, 0.14)' : 'rgba(156, 163, 178, 0.16)'
 
     if (viewMode === '2d') {
       const padL = 62
@@ -167,97 +174,101 @@ export function SurfaceExplorer({
       const pw = Math.max(120, cssW - padL - padR)
       const ph = Math.max(120, cssH - padT - padB)
 
-      // Supersampled bilinear offscreen buffer (300 x 303)
-      const bufW = 300
-      const bufH = 303
+      // Cache 2D bilinear bitmap + marching-squares contour lines so hover/tap costs < 0.2ms
+      const { from, to, t } = morphRef.current
+      const cacheKey = `${from}-${to}-${Math.round(t * 100)}`
+      const bufW = isMobile ? 180 : 260
+      const bufH = isMobile ? 182 : 262
+
       if (!offscreenRef.current) {
         offscreenRef.current = document.createElement('canvas')
       }
       const off = offscreenRef.current
-      if (off.width !== bufW || off.height !== bufH) {
+      if (heatmapCacheKeyRef.current !== cacheKey || off.width !== bufW || off.height !== bufH) {
         off.width = bufW
         off.height = bufH
-      }
-      const octx = off.getContext('2d')
-      if (octx) {
-        const img = octx.createImageData(bufW, bufH)
-        const data = img.data
-        const { from, to, t } = morphRef.current
-        const matA = payload.surfaces[from]
-        const matB = payload.surfaces[to]
-        let ptr = 0
-        for (let py = 0; py < bufH; py++) {
-          const accNorm = 1 - py / (bufH - 1)
-          for (let px = 0; px < bufW; px++) {
-            const hpNorm = px / (bufW - 1)
-            const zVal =
-              t >= 0.999 || from === to
-                ? sampleBilinear(matB, hpNorm, accNorm)
-                : sampleBilinear(matA, hpNorm, accNorm) * (1 - t) +
-                  sampleBilinear(matB, hpNorm, accNorm) * t
-            const [r, g, b] = sampleColormapRgb(zVal, 1)
-            data[ptr++] = r
-            data[ptr++] = g
-            data[ptr++] = b
-            data[ptr++] = 255
-          }
-        }
-        octx.putImageData(img, 0, 0)
-        ctx.imageSmoothingEnabled = true
-        ctx.drawImage(off, padL, padT, pw, ph)
-      }
-
-      // Draw Marching-Squares Contour Isolines for Z = 45 & Z = 55 (Seimbang corridor)
-      for (const [isoZ, dash] of [
-        [45, [4, 3]],
-        [55, []],
-      ] as const) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)'
-        ctx.lineWidth = 1.25
-        ctx.setLineDash([...dash])
-        ctx.beginPath()
-
-        for (let i = 0; i < 99; i++) {
-          const x0 = padL + (i / 99) * pw
-          const x1 = padL + ((i + 1) / 99) * pw
-          for (let j = 0; j < 100; j++) {
-            const y0 = padT + ((100 - j) / 100) * ph
-            const y1 = padT + ((100 - (j + 1)) / 100) * ph
-
-            const v00 = getBlendedZ(i, j) - isoZ
-            const v10 = getBlendedZ(i + 1, j) - isoZ
-            const v11 = getBlendedZ(i + 1, j + 1) - isoZ
-            const v01 = getBlendedZ(i, j + 1) - isoZ
-
-            const pts: Array<[number, number]> = []
-            if ((v00 >= 0) !== (v10 >= 0) && Math.abs(v10 - v00) > 1e-6) {
-              const f = -v00 / (v10 - v00)
-              pts.push([x0 + f * (x1 - x0), y0])
-            }
-            if ((v10 >= 0) !== (v11 >= 0) && Math.abs(v11 - v10) > 1e-6) {
-              const f = -v10 / (v11 - v10)
-              pts.push([x1, y0 + f * (y1 - y0)])
-            }
-            if ((v11 >= 0) !== (v01 >= 0) && Math.abs(v01 - v11) > 1e-6) {
-              const f = -v11 / (v01 - v11)
-              pts.push([x1 + f * (x0 - x1), y1])
-            }
-            if ((v01 >= 0) !== (v00 >= 0) && Math.abs(v00 - v01) > 1e-6) {
-              const f = -v01 / (v00 - v01)
-              pts.push([x0, y1 + f * (y0 - y1)])
-            }
-
-            if (pts.length >= 2) {
-              ctx.moveTo(pts[0][0], pts[0][1])
-              ctx.lineTo(pts[1][0], pts[1][1])
+        const octx = off.getContext('2d')
+        if (octx) {
+          const img = octx.createImageData(bufW, bufH)
+          const data = img.data
+          const matA = payload.surfaces[from]
+          const matB = payload.surfaces[to]
+          let ptr = 0
+          for (let py = 0; py < bufH; py++) {
+            const accNorm = 1 - py / (bufH - 1)
+            for (let px = 0; px < bufW; px++) {
+              const hpNorm = px / (bufW - 1)
+              const zVal =
+                t >= 0.999 || from === to
+                  ? sampleBilinear(matB, hpNorm, accNorm)
+                  : sampleBilinear(matA, hpNorm, accNorm) * (1 - t) +
+                    sampleBilinear(matB, hpNorm, accNorm) * t
+              const [r, g, b] = sampleColormapRgb(zVal, 1)
+              data[ptr++] = r
+              data[ptr++] = g
+              data[ptr++] = b
+              data[ptr++] = 255
             }
           }
-        }
-        ctx.stroke()
-      }
-      ctx.setLineDash([])
+          octx.putImageData(img, 0, 0)
 
-      // Subtle calibration border & ticks
+          // Bake Z=45 and Z=55 contour isolines into cached offscreen bitmap
+          for (const [isoZ, dash] of [
+            [45, [3, 2.5]],
+            [55, []],
+          ] as const) {
+            octx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+            octx.lineWidth = 1
+            octx.setLineDash([...dash])
+            octx.beginPath()
+
+            for (let i = 0; i < 99; i++) {
+              const x0 = (i / 99) * bufW
+              const x1 = ((i + 1) / 99) * bufW
+              for (let j = 0; j < 100; j++) {
+                const y0 = ((100 - j) / 100) * bufH
+                const y1 = ((100 - (j + 1)) / 100) * bufH
+
+                const v00 = getBlendedZ(i, j) - isoZ
+                const v10 = getBlendedZ(i + 1, j) - isoZ
+                const v11 = getBlendedZ(i + 1, j + 1) - isoZ
+                const v01 = getBlendedZ(i, j + 1) - isoZ
+
+                const pts: Array<[number, number]> = []
+                if ((v00 >= 0) !== (v10 >= 0) && Math.abs(v10 - v00) > 1e-6) {
+                  const f = -v00 / (v10 - v00)
+                  pts.push([x0 + f * (x1 - x0), y0])
+                }
+                if ((v10 >= 0) !== (v11 >= 0) && Math.abs(v11 - v10) > 1e-6) {
+                  const f = -v10 / (v11 - v10)
+                  pts.push([x1, y0 + f * (y1 - y0)])
+                }
+                if ((v11 >= 0) !== (v01 >= 0) && Math.abs(v01 - v11) > 1e-6) {
+                  const f = -v11 / (v01 - v11)
+                  pts.push([x1 + f * (x0 - x1), y1])
+                }
+                if ((v01 >= 0) !== (v00 >= 0) && Math.abs(v00 - v01) > 1e-6) {
+                  const f = -v01 / (v00 - v01)
+                  pts.push([x0, y1 + f * (y0 - y1)])
+                }
+
+                if (pts.length >= 2) {
+                  octx.moveTo(pts[0][0], pts[0][1])
+                  octx.lineTo(pts[1][0], pts[1][1])
+                }
+              }
+            }
+            octx.stroke()
+          }
+          octx.setLineDash([])
+          heatmapCacheKeyRef.current = cacheKey
+        }
+      }
+
+      ctx.imageSmoothingEnabled = true
+      ctx.drawImage(off, padL, padT, pw, ph)
+
+      // Calibration border & axis titles
       ctx.strokeStyle = gridCol
       ctx.lineWidth = 1
       ctx.strokeRect(padL, padT, pw, ph)
@@ -287,7 +298,7 @@ export function SurfaceExplorer({
       if (hoverCoord) {
         const hx = padL + ((hoverCoord.hp - 1) / 99) * pw
         const hy = padT + ((100 - hoverCoord.acc) / 100) * ph
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'
         ctx.lineWidth = 1
         ctx.setLineDash([3, 3])
         ctx.beginPath()
@@ -307,14 +318,14 @@ export function SurfaceExplorer({
       ctx.beginPath()
       ctx.arc(cx, cy, 6.5, 0, Math.PI * 2)
       ctx.stroke()
-      ctx.fillStyle = '#2bb5a0'
+      ctx.fillStyle = '#38b2a3'
       ctx.beginPath()
       ctx.arc(cx, cy, 3.2, 0, Math.PI * 2)
       ctx.fill()
       return
     }
 
-    // 3D Sculpted & Lambertian-Lit Rotatable Surface
+    // 3D Sculpted & Lambertian-Lit Rotatable Surface (adaptive mesh stride on phones for 60fps)
     const radAz = (camRef.current.az * Math.PI) / 180
     const radEl = (camRef.current.el * Math.PI) / 180
     const cosA = Math.cos(radAz)
@@ -345,7 +356,7 @@ export function SurfaceExplorer({
     // Base Z=0 calibration floor grid
     ctx.strokeStyle = gridCol
     ctx.lineWidth = 1
-    for (const v of [1, 20, 40, 60, 80, 100]) {
+    for (const v of [1, 25, 50, 75, 100]) {
       const p0 = project(v, 0, 0)
       const p1 = project(v, 100, 0)
       ctx.beginPath()
@@ -353,7 +364,7 @@ export function SurfaceExplorer({
       ctx.lineTo(p1.x, p1.y)
       ctx.stroke()
     }
-    for (const v of [0, 20, 40, 60, 80, 100]) {
+    for (const v of [0, 25, 50, 75, 100]) {
       const p0 = project(1, v, 0)
       const p1 = project(100, v, 0)
       ctx.beginPath()
@@ -362,7 +373,6 @@ export function SurfaceExplorer({
       ctx.stroke()
     }
 
-    // Vertical Z-axis reference post at back corner
     const zBot = project(1, 0, 0)
     const zTop = project(1, 0, 100)
     ctx.beginPath()
@@ -370,12 +380,13 @@ export function SurfaceExplorer({
     ctx.lineTo(zTop.x, zTop.y)
     ctx.stroke()
 
+    const stride = isMobile ? 3 : 2
     const rowIdx: number[] = []
-    for (let r = 0; r < 99; r += 2) rowIdx.push(r)
+    for (let r = 0; r < 99; r += stride) rowIdx.push(r)
     if (rowIdx[rowIdx.length - 1] !== 99) rowIdx.push(99)
 
     const colIdx: number[] = []
-    for (let c = 0; c < 100; c += 2) colIdx.push(c)
+    for (let c = 0; c < 100; c += stride) colIdx.push(c)
     if (colIdx[colIdx.length - 1] !== 100) colIdx.push(100)
 
     interface LitQuad {
@@ -385,7 +396,6 @@ export function SurfaceExplorer({
     }
     const quads: LitQuad[] = []
 
-    // Key directional light vector (normalized)
     const lx = -0.42
     const ly = -0.38
     const lz = 0.824
@@ -404,7 +414,6 @@ export function SurfaceExplorer({
         const z11 = getBlendedZ(i1, j1)
         const z01 = getBlendedZ(i0, j1)
 
-        // Surface slope & Lambertian shading
         const dzdx = ((z10 - z00 + (z11 - z01)) * 0.5) / dx
         const dzdy = ((z01 - z00 + (z11 - z10)) * 0.5) / dy
         const nx = -dzdx * 0.65
@@ -412,7 +421,7 @@ export function SurfaceExplorer({
         const nz = 1
         const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz)
         const dot = Math.max(0, (nx * lx + ny * ly + nz * lz) * invLen)
-        const shade = 0.74 + 0.36 * dot
+        const shade = 0.76 + 0.32 * dot
 
         const zMean = (z00 + z10 + z11 + z01) * 0.25
         const [r, g, b] = sampleColormapRgb(zMean, shade)
@@ -430,16 +439,14 @@ export function SurfaceExplorer({
       }
     }
 
-    // Add sculpted translucent pedestal walls along the 4 perimeter edges down to Z=0
-    const skirtFill = isLight ? 'rgba(51, 65, 85, 0.14)' : 'rgba(18, 28, 42, 0.52)'
+    // Sculpted perimeter walls down to Z=0
+    const skirtFill = isLight ? 'rgba(72, 78, 89, 0.14)' : 'rgba(28, 34, 44, 0.52)'
     for (let ri = 0; ri < rowIdx.length - 1; ri++) {
       const i0 = rowIdx[ri]
       const i1 = rowIdx[ri + 1]
       for (const edgeJ of [0, 100]) {
-        const z0 = getBlendedZ(i0, edgeJ)
-        const z1 = getBlendedZ(i1, edgeJ)
-        const pTop0 = project(i0 + 1, edgeJ, z0)
-        const pTop1 = project(i1 + 1, edgeJ, z1)
+        const pTop0 = project(i0 + 1, edgeJ, getBlendedZ(i0, edgeJ))
+        const pTop1 = project(i1 + 1, edgeJ, getBlendedZ(i1, edgeJ))
         const pBot1 = project(i1 + 1, edgeJ, 0)
         const pBot0 = project(i0 + 1, edgeJ, 0)
         quads.push({
@@ -453,10 +460,8 @@ export function SurfaceExplorer({
       const j0 = colIdx[ci]
       const j1 = colIdx[ci + 1]
       for (const edgeI of [0, 99]) {
-        const z0 = getBlendedZ(edgeI, j0)
-        const z1 = getBlendedZ(edgeI, j1)
-        const pTop0 = project(edgeI + 1, j0, z0)
-        const pTop1 = project(edgeI + 1, j1, z1)
+        const pTop0 = project(edgeI + 1, j0, getBlendedZ(edgeI, j0))
+        const pTop1 = project(edgeI + 1, j1, getBlendedZ(edgeI, j1))
         const pBot1 = project(edgeI + 1, j1, 0)
         const pBot0 = project(edgeI + 1, j0, 0)
         quads.push({
@@ -469,8 +474,8 @@ export function SurfaceExplorer({
 
     quads.sort((a, b) => a.depth - b.depth)
 
-    ctx.strokeStyle = isLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(7, 10, 15, 0.34)'
-    ctx.lineWidth = 0.55
+    ctx.strokeStyle = isLight ? 'rgba(35, 38, 43, 0.14)' : 'rgba(14, 16, 20, 0.34)'
+    ctx.lineWidth = 0.5
     for (const q of quads) {
       ctx.fillStyle = q.fill
       ctx.beginPath()
@@ -483,14 +488,14 @@ export function SurfaceExplorer({
       ctx.stroke()
     }
 
-    // Active User Coordinate Stem & Beacon on 3D Surface
+    // Active User Coordinate Stem & Beacon
     const rIdx = Math.min(Math.max(Math.round(currentHp) - 1, 0), 99)
     const cIdx = Math.min(Math.max(Math.round(currentAcc), 0), 100)
     const activeZ = getBlendedZ(rIdx, cIdx)
     const pin = project(currentHp, currentAcc, activeZ)
     const pinFloor = project(currentHp, currentAcc, 0)
 
-    ctx.strokeStyle = '#2bb5a0'
+    ctx.strokeStyle = '#38b2a3'
     ctx.lineWidth = 1.8
     ctx.setLineDash([3, 3])
     ctx.beginPath()
@@ -499,7 +504,7 @@ export function SurfaceExplorer({
     ctx.stroke()
     ctx.setLineDash([])
 
-    ctx.fillStyle = '#2bb5a0'
+    ctx.fillStyle = '#38b2a3'
     ctx.strokeStyle = '#ffffff'
     ctx.lineWidth = 2
     ctx.beginPath()
@@ -507,7 +512,6 @@ export function SurfaceExplorer({
     ctx.fill()
     ctx.stroke()
 
-    // Clamped Axis Labels (never clipped at any orbit angle)
     const clampX = (x: number): number => Math.min(Math.max(x, 12), cssW - 64)
     const clampY = (y: number): number => Math.min(Math.max(y, 16), cssH - 10)
     ctx.fillStyle = textCol
@@ -521,14 +525,27 @@ export function SurfaceExplorer({
     ctx.fillText('Z=100', clampX(lblZ.x - 18), clampY(lblZ.y - 8))
   }, [currentAcc, currentHp, getBlendedZ, hoverCoord, payload, theme, viewMode])
 
-  useEffect(() => {
-    renderCanvas()
-    const onResize = (): void => renderCanvas()
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
+  const scheduleRender = useCallback(() => {
+    if (rafIdRef.current !== null) return
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null
+      renderCanvas()
+    })
   }, [renderCanvas])
 
-  // GSAP Context-Safe Handlers for Surface Height Morphing & Smooth Camera Orbit
+  useEffect(() => {
+    renderCanvas()
+    const onResize = (): void => scheduleRender()
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current)
+        rafIdRef.current = null
+      }
+    }
+  }, [renderCanvas, scheduleRender])
+
   const { contextSafe } = useGSAP(() => {}, { scope: rootRef })
 
   const handleMethodSwitch = contextSafe((nextMethod: MethodKey) => {
@@ -541,7 +558,8 @@ export function SurfaceExplorer({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     gsap.killTweensOf(morphRef.current)
-    if (prefersReduced) {
+    // Morph smoothly in 3D; switch cleanly in 2D to avoid regenerating bitmap every frame on mobile
+    if (prefersReduced || viewMode === '2d') {
       morphRef.current = { from: nextMethod, to: nextMethod, t: 1 }
       renderCanvas()
       return
@@ -550,9 +568,9 @@ export function SurfaceExplorer({
     morphRef.current = { from: prevMethod, to: nextMethod, t: 0 }
     gsap.to(morphRef.current, {
       t: 1,
-      duration: 0.56,
+      duration: 0.48,
       ease: 'expo.out',
-      onUpdate: renderCanvas,
+      onUpdate: scheduleRender,
     })
   })
 
@@ -572,13 +590,12 @@ export function SurfaceExplorer({
     gsap.to(camRef.current, {
       az: nextAz,
       el: nextEl,
-      duration: 0.68,
+      duration: 0.58,
       ease: 'power3.out',
-      onUpdate: renderCanvas,
+      onUpdate: scheduleRender,
     })
   })
 
-  // GSAP Zone Distribution Bars Entrance
   useGSAP(
     () => {
       if (!payload) return
@@ -590,10 +607,10 @@ export function SurfaceExplorer({
       gsap.fromTo(
         '[data-zone-seg]',
         { scaleX: 0 },
-        { scaleX: 1, duration: 0.55, stagger: 0.04, ease: 'expo.out', clearProps: 'transform' },
+        { scaleX: 1, duration: 0.48, stagger: 0.035, ease: 'expo.out', clearProps: 'transform' },
       )
     },
-    { scope: rootRef, dependencies: [ Boolean(payload) ] },
+    { scope: rootRef, dependencies: [Boolean(payload)] },
   )
 
   const map2DCoords = (
@@ -644,7 +661,7 @@ export function SurfaceExplorer({
     const dy = e.clientY - dragRef.current.startY
     camRef.current.az = dragRef.current.az + dx * 0.55
     camRef.current.el = Math.min(Math.max(dragRef.current.el + dy * 0.4, 8), 82)
-    renderCanvas()
+    scheduleRender()
   }
 
   const handlePointerUp = (): void => {
@@ -652,11 +669,7 @@ export function SurfaceExplorer({
   }
 
   if (loadError) {
-    return (
-      <div className="instrument-surface p-6 text-sm text-zone-hard">
-        {loadError}
-      </div>
-    )
+    return <div className="instrument-surface p-6 text-sm text-zone-hard">{loadError}</div>
   }
 
   if (!payload) {
@@ -692,8 +705,8 @@ export function SurfaceExplorer({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-[210px]">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full lg:w-auto">
+            <div className="w-full sm:w-[210px]">
               <SegmentedControl
                 options={VIEW_OPTIONS}
                 value={viewMode}
@@ -704,7 +717,7 @@ export function SurfaceExplorer({
               />
             </div>
 
-            <div className="w-[290px]">
+            <div className="w-full sm:w-[290px]">
               <SegmentedControl
                 options={METHOD_OPTIONS}
                 value={method}
@@ -729,7 +742,7 @@ export function SurfaceExplorer({
               handlePointerUp()
               setHoverCoord(null)
             }}
-            className={`w-full h-[360px] sm:h-[440px] block ${
+            className={`w-full h-[340px] sm:h-[440px] block ${
               viewMode === '3d' ? 'touch-none cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
             }`}
           />
@@ -748,7 +761,7 @@ export function SurfaceExplorer({
                   key={lbl}
                   type="button"
                   onClick={() => tweenCameraPreset(az, el)}
-                  className="min-h-[32px] px-2.5 py-1 bg-panel/88 backdrop-blur border border-line rounded-control text-xs font-medium text-ink-secondary hover:text-ink hover:border-line-strong transition-colors"
+                  className="min-h-[32px] px-2.5 py-1 bg-panel sm:bg-panel/90 border border-line rounded-control text-xs font-medium text-ink-secondary hover:text-ink hover:border-line-strong transition-colors"
                 >
                   {lbl}
                 </button>
@@ -781,7 +794,7 @@ export function SurfaceExplorer({
               className="w-32 h-2.5 rounded-full border border-line inline-block"
               style={{
                 background:
-                  'linear-gradient(90deg, rgb(14,34,53) 0%, rgb(27,79,101) 25%, rgb(42,133,123) 50%, rgb(196,155,69) 75%, rgb(242,212,105) 100%)',
+                  'linear-gradient(90deg, rgb(21,44,64) 0%, rgb(35,89,109) 25%, rgb(54,140,130) 50%, rgb(198,160,78) 75%, rgb(239,212,118) 100%)',
               }}
             />
             <span>Z=100</span>
@@ -876,12 +889,17 @@ export function SurfaceExplorer({
       </section>
 
       {/* 15 Curated Player Scenarios Grid */}
-      <section aria-labelledby="heading-scenarios-list" className="instrument-surface p-4 sm:p-5 space-y-3.5">
+      <section
+        aria-labelledby="heading-scenarios-list"
+        className="instrument-surface p-4 sm:p-5 space-y-3.5"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id="heading-scenarios-list" className="text-base font-bold text-ink">
             15 Profil Skenario Pemain
           </h2>
-          <span className="text-xs text-ink-muted">Klik kartu untuk menguji koordinat di Studio</span>
+          <span className="text-xs text-ink-muted">
+            Klik kartu untuk menguji koordinat di Studio
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">

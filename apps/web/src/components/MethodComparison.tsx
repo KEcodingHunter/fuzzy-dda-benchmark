@@ -2,7 +2,7 @@
 
 import { useGSAP } from '@gsap/react'
 import gsap from 'gsap'
-import React, { useRef } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { METHOD_META, METHOD_ORDER } from '../constants'
 import type { DDAZone, InferPointResponse, MethodKey } from '../types'
 import { AnimatedNumber } from './AnimatedNumber'
@@ -31,33 +31,44 @@ export function MethodComparison({
   onSelectMethod,
 }: MethodComparisonProps): React.JSX.Element {
   const containerRef = useRef<HTMLElement | null>(null)
+  const barRefs = useRef<Record<MethodKey, HTMLDivElement | null>>({
+    Mamdani: null,
+    Tsukamoto: null,
+    Sugeno: null,
+  })
+  const quickBarsRef = useRef<Partial<Record<MethodKey, (val: number) => void>>>({})
 
+  // Initialize persistent gsap.quickTo setters ONCE (zero tween teardown during mobile drag)
   useGSAP(
     () => {
       const prefersReduced =
         typeof window !== 'undefined' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-      const bars = containerRef.current?.querySelectorAll<HTMLElement>('[data-z-bar]')
-      bars?.forEach((bar) => {
-        const z = Number(bar.dataset.zVal ?? '50')
-        gsap.to(bar, {
-          scaleX: Math.min(Math.max(z / 100, 0), 1),
-          duration: prefersReduced ? 0 : 0.34,
-          ease: 'power3.out',
-          overwrite: 'auto',
-        })
+      METHOD_ORDER.forEach((key) => {
+        const el = barRefs.current[key]
+        if (!el) return
+        if (prefersReduced) {
+          quickBarsRef.current[key] = (v: number) => {
+            el.style.transform = `scaleX(${v})`
+          }
+        } else {
+          quickBarsRef.current[key] = gsap.quickTo(el, 'scaleX', {
+            duration: 0.24,
+            ease: 'power2.out',
+          })
+        }
       })
     },
-    {
-      scope: containerRef,
-      dependencies: [
-        result.methods.Mamdani.z,
-        result.methods.Tsukamoto.z,
-        result.methods.Sugeno.z,
-      ],
-    },
+    { scope: containerRef },
   )
+
+  useEffect(() => {
+    METHOD_ORDER.forEach((key) => {
+      const ratio = Math.min(Math.max(result.methods[key].z / 100, 0), 1)
+      quickBarsRef.current[key]?.(ratio)
+    })
+  }, [result.methods.Mamdani.z, result.methods.Tsukamoto.z, result.methods.Sugeno.z])
 
   return (
     <section
@@ -69,9 +80,7 @@ export function MethodComparison({
         <h2 id="heading-method-cards" className="text-sm font-bold text-ink">
           Output Indeks Kesulitan (Z)
         </h2>
-        <span className="text-xs text-ink-muted">
-          Klik metode untuk menyorot kurva
-        </span>
+        <span className="text-xs text-ink-muted">Klik metode untuk menyorot kurva</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-line">
@@ -92,11 +101,11 @@ export function MethodComparison({
               type="button"
               aria-pressed={isFocused}
               onClick={() => onSelectMethod(key)}
-              className={`p-4 sm:p-4 text-left flex flex-col justify-between gap-3.5 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
+              className={`p-4 text-left flex flex-col justify-between gap-3.5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                 isFocused
                   ? 'bg-elevated/75'
                   : isDimmed
-                    ? 'opacity-55 hover:opacity-90'
+                    ? 'opacity-65 hover:opacity-95'
                     : 'hover:bg-elevated/35'
               }`}
             >
@@ -133,15 +142,15 @@ export function MethodComparison({
                 <div className="space-y-1">
                   <div className="relative h-2 w-full rounded-full bg-recess border border-line overflow-hidden">
                     <div
-                      data-z-bar
-                      data-z-val={data.z}
-                      className="h-full w-full origin-left will-change-transform rounded-full"
+                      ref={(node: HTMLDivElement | null) => {
+                        barRefs.current[key] = node
+                      }}
+                      className="h-full w-full origin-left rounded-full"
                       style={{
                         transform: `scaleX(${Math.min(Math.max(data.z / 100, 0), 1)})`,
                         backgroundColor: meta.cssVar,
                       }}
                     />
-                    {/* Zone boundary hairlines at 45 and 55 */}
                     <span
                       aria-hidden="true"
                       className="absolute top-0 bottom-0 w-px bg-ink/30"

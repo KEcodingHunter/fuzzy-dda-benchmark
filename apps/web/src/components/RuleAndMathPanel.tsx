@@ -1,12 +1,9 @@
 'use client'
 
-import { useGSAP } from '@gsap/react'
 import gsap from 'gsap'
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import type { InferPointResponse, MethodKey, RuleTraceItem } from '../types'
 import { SegmentedControl, type SegmentedOption } from './SegmentedControl'
-
-gsap.registerPlugin(useGSAP)
 
 interface RuleAndMathPanelProps {
   result: InferPointResponse
@@ -52,46 +49,48 @@ export function RuleAndMathPanel({ result }: RuleAndMathPanelProps): React.JSX.E
   const inspectedRule =
     result.rules.find((r) => r.id === selectedRuleId) ?? activeRules[0] ?? result.rules[0]
 
-  // GSAP Firing Bars & Ignition Pulse when a rule transitions from inactive -> active
-  useGSAP(
-    () => {
-      const root = panelRef.current
-      if (!root) return
+  // Persistent GSAP firing bar updates without per-drag ctx.revert() teardown
+  useEffect(() => {
+    const root = panelRef.current
+    if (!root) return
 
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-      const nextActiveSet = new Set<string>()
-      for (const r of result.rules) {
-        if (r.active) nextActiveSet.add(r.id)
+    const nextActiveSet = new Set<string>()
+    for (const r of result.rules) {
+      if (r.active) nextActiveSet.add(r.id)
 
-        const bar = root.querySelector<HTMLElement>(`[data-rule-bar="${r.id}"]`)
-        if (bar) {
+      const bar = root.querySelector<HTMLElement>(`[data-rule-bar="${r.id}"]`)
+      if (bar) {
+        const target = Math.min(Math.max(r.weight_pct / 100, 0), 1)
+        if (prefersReduced) {
+          bar.style.transform = `scaleX(${target})`
+        } else {
           gsap.to(bar, {
-            scaleX: Math.min(Math.max(r.weight_pct / 100, 0), 1),
-            duration: prefersReduced ? 0 : 0.28,
-            ease: 'power3.out',
+            scaleX: target,
+            duration: 0.22,
+            ease: 'power2.out',
             overwrite: 'auto',
           })
         }
-
-        if (!prefersReduced && r.active && !prevActiveIdsRef.current.has(r.id)) {
-          const cell = root.querySelector<HTMLElement>(`[data-rule-cell="${r.id}"]`)
-          if (cell) {
-            gsap.fromTo(
-              cell,
-              { scale: 0.975 },
-              { scale: 1, duration: 0.28, ease: 'power2.out', clearProps: 'transform' },
-            )
-          }
-        }
       }
 
-      prevActiveIdsRef.current = nextActiveSet
-    },
-    { scope: panelRef, dependencies: [result.rules] },
-  )
+      if (!prefersReduced && r.active && !prevActiveIdsRef.current.has(r.id)) {
+        const cell = root.querySelector<HTMLElement>(`[data-rule-cell="${r.id}"]`)
+        if (cell) {
+          gsap.fromTo(
+            cell,
+            { scale: 0.98 },
+            { scale: 1, duration: 0.22, ease: 'power2.out', clearProps: 'transform', overwrite: 'auto' },
+          )
+        }
+      }
+    }
+
+    prevActiveIdsRef.current = nextActiveSet
+  }, [result.rules])
 
   return (
     <div ref={panelRef} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -114,96 +113,98 @@ export function RuleAndMathPanel({ result }: RuleAndMathPanelProps): React.JSX.E
           </span>
         </div>
 
-        {/* Column Headers (Akurasi) */}
-        <div className="space-y-2">
-          <div className="grid grid-cols-12 gap-2 items-end text-xs font-mono tabular-nums">
-            <div className="col-span-3 text-[11px] text-ink-muted px-2 py-1">HP \ Akurasi</div>
-            {ACC_TERMS.map((accTerm) => {
-              const mu = result.fuzzification.acc[accTerm]
+        {/* Column Headers & 3x3 Rule Grid (safe horizontal scroll on narrow 375px phones) */}
+        <div className="overflow-x-auto -mx-1 px-1 pb-1">
+          <div className="min-w-[460px] space-y-2">
+            <div className="grid grid-cols-12 gap-2 items-end text-xs font-mono tabular-nums">
+              <div className="col-span-3 text-[11px] text-ink-muted px-2 py-1">HP \ Akurasi</div>
+              {ACC_TERMS.map((accTerm) => {
+                const mu = result.fuzzification.acc[accTerm]
+                return (
+                  <div
+                    key={accTerm}
+                    className={`col-span-3 px-2.5 py-1.5 rounded-control border text-center ${
+                      mu > 0
+                        ? 'bg-recess border-line-strong text-ink font-semibold'
+                        : 'bg-recess/80 border-line text-ink-muted'
+                    }`}
+                  >
+                    <span className="font-sans block text-xs">{accTerm}</span>
+                    <span className="text-[11px]">μ={mu.toFixed(2)}</span>
+                  </div>
+                )
+              })}
+            </div>
+
+            {/* 3 Rows (HP) x 3 Rule Pads */}
+            {HP_TERMS.map((hpTerm) => {
+              const muHp = result.fuzzification.hp[hpTerm]
               return (
-                <div
-                  key={accTerm}
-                  className={`col-span-3 px-2.5 py-1.5 rounded-control border text-center ${
-                    mu > 0
-                      ? 'bg-recess border-line-strong text-ink font-semibold'
-                      : 'bg-recess/50 border-line text-ink-muted'
-                  }`}
-                >
-                  <span className="font-sans block text-xs">{accTerm}</span>
-                  <span className="text-[11px]">μ={mu.toFixed(2)}</span>
+                <div key={hpTerm} className="grid grid-cols-12 gap-2 items-stretch">
+                  {/* Row Header */}
+                  <div
+                    className={`col-span-3 px-2.5 py-2 rounded-control border flex flex-col justify-center font-mono tabular-nums ${
+                      muHp > 0
+                        ? 'bg-recess border-line-strong text-ink font-semibold'
+                        : 'bg-recess/80 border-line text-ink-muted'
+                    }`}
+                  >
+                    <span className="font-sans text-xs">{hpTerm}</span>
+                    <span className="text-[11px]">μ={muHp.toFixed(2)}</span>
+                  </div>
+
+                  {/* 3 Rule Cells */}
+                  {ACC_TERMS.map((accTerm) => {
+                    const cell = ruleMap.get(`${hpTerm}-${accTerm}`)
+                    if (!cell) return <div key={accTerm} className="col-span-3" />
+                    const colors = consequentColor(cell.then_z)
+                    const isSelected = inspectedRule?.id === cell.id
+
+                    return (
+                      <button
+                        key={cell.id}
+                        type="button"
+                        data-rule-cell={cell.id}
+                        onClick={() => setSelectedRuleId(cell.id)}
+                        className={`col-span-3 p-2.5 rounded-control border text-left flex flex-col justify-between gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                          cell.active
+                            ? isSelected
+                              ? 'bg-elevated border-accent shadow-sm'
+                              : 'bg-elevated/85 border-line-strong hover:border-accent/70'
+                            : isSelected
+                              ? 'bg-recess border-line-strong text-ink-secondary'
+                              : 'bg-recess/80 border-line text-ink-muted hover:border-line-strong'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-xs font-bold text-ink">{cell.id}</span>
+                          <span className={`text-[11px] font-semibold truncate ${colors.text}`}>
+                            {cell.then_z}
+                          </span>
+                        </div>
+
+                        <div className="font-mono text-[11px] tabular-nums flex items-baseline justify-between gap-1 text-ink-secondary">
+                          <span>α {cell.alpha.toFixed(2)}</span>
+                          <span className="text-ink-muted">{cell.weight_pct.toFixed(0)}%</span>
+                        </div>
+
+                        <div className="h-1.5 w-full rounded-full bg-canvas/70 overflow-hidden">
+                          <div
+                            data-rule-bar={cell.id}
+                            className="h-full w-full origin-left rounded-full"
+                            style={{
+                              transform: `scaleX(${Math.min(cell.weight_pct / 100, 1)})`,
+                              backgroundColor: colors.bar,
+                            }}
+                          />
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               )
             })}
           </div>
-
-          {/* 3 Rows (HP) x 3 Rule Pads */}
-          {HP_TERMS.map((hpTerm) => {
-            const muHp = result.fuzzification.hp[hpTerm]
-            return (
-              <div key={hpTerm} className="grid grid-cols-12 gap-2 items-stretch">
-                {/* Row Header */}
-                <div
-                  className={`col-span-3 px-2.5 py-2 rounded-control border flex flex-col justify-center font-mono tabular-nums ${
-                    muHp > 0
-                      ? 'bg-recess border-line-strong text-ink font-semibold'
-                      : 'bg-recess/50 border-line text-ink-muted'
-                  }`}
-                >
-                  <span className="font-sans text-xs">{hpTerm}</span>
-                  <span className="text-[11px]">μ={muHp.toFixed(2)}</span>
-                </div>
-
-                {/* 3 Rule Cells */}
-                {ACC_TERMS.map((accTerm) => {
-                  const cell = ruleMap.get(`${hpTerm}-${accTerm}`)
-                  if (!cell) return <div key={accTerm} className="col-span-3" />
-                  const colors = consequentColor(cell.then_z)
-                  const isSelected = inspectedRule?.id === cell.id
-
-                  return (
-                    <button
-                      key={cell.id}
-                      type="button"
-                      data-rule-cell={cell.id}
-                      onClick={() => setSelectedRuleId(cell.id)}
-                      className={`col-span-3 p-2.5 rounded-control border text-left flex flex-col justify-between gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
-                        cell.active
-                          ? isSelected
-                            ? 'bg-elevated border-accent shadow-sm'
-                            : 'bg-elevated/85 border-line-strong hover:border-accent/70'
-                          : isSelected
-                            ? 'bg-recess border-line-strong text-ink-secondary'
-                            : 'bg-recess/80 border-line text-ink-muted hover:border-line-strong'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-mono text-xs font-bold text-ink">{cell.id}</span>
-                        <span className={`text-[11px] font-semibold truncate ${colors.text}`}>
-                          {cell.then_z}
-                        </span>
-                      </div>
-
-                      <div className="font-mono text-[11px] tabular-nums flex items-baseline justify-between gap-1 text-ink-secondary">
-                        <span>α {cell.alpha.toFixed(2)}</span>
-                        <span className="text-ink-muted">{cell.weight_pct.toFixed(0)}%</span>
-                      </div>
-
-                      <div className="h-1.5 w-full rounded-full bg-canvas/70 overflow-hidden">
-                        <div
-                          data-rule-bar={cell.id}
-                          className="h-full w-full origin-left will-change-transform rounded-full"
-                          style={{
-                            transform: `scaleX(${Math.min(cell.weight_pct / 100, 1)})`,
-                            backgroundColor: colors.bar,
-                          }}
-                        />
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            )
-          })}
         </div>
 
         {/* Selected Rule Micro-Inspector */}

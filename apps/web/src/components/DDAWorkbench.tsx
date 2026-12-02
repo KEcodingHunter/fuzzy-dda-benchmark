@@ -26,6 +26,17 @@ const NAV_OPTIONS: ReadonlyArray<SegmentedOption<ActiveTab>> = [
   { value: 'waves', label: 'Simulasi Wave', shortLabel: 'Simulasi' },
 ]
 
+function syncThemeColorMeta(nextTheme: 'dark' | 'light'): void {
+  const color = nextTheme === 'light' ? '#F4F1EA' : '#14161A'
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])')
+  if (!meta) {
+    meta = document.createElement('meta')
+    meta.name = 'theme-color'
+    document.head.appendChild(meta)
+  }
+  meta.content = color
+}
+
 export function DDAWorkbench(): React.JSX.Element {
   const [input, setInput] = useState<TelemetryInputState>({ hp: 35, acc: 68, baseDamage: 20 })
   const [activeTab, setActiveTab] = useState<ActiveTab>('sandbox')
@@ -41,11 +52,18 @@ export function DDAWorkbench(): React.JSX.Element {
   const abortRef = useRef<AbortController | null>(null)
   const initialEntranceDone = useRef<boolean>(false)
 
-  // Hydrate initial state from shareable URL query params
+  // Hydrate initial state from shareable URL query params & persisted theme
   useEffect(() => {
     const parsed = readUrlState(window.location.search)
     setInput({ hp: parsed.hp, acc: parsed.acc, baseDamage: parsed.baseDamage })
     setActiveTab(parsed.tab)
+
+    const currentAttr = document.documentElement.getAttribute('data-theme')
+    if (currentAttr === 'light' || currentAttr === 'dark') {
+      setTheme(currentAttr)
+      syncThemeColorMeta(currentAttr)
+    }
+
     if (parsed.scrollToRules) {
       window.setTimeout(() => {
         document.getElementById('panel-aturan')?.scrollIntoView({ behavior: 'smooth' })
@@ -53,37 +71,31 @@ export function DDAWorkbench(): React.JSX.Element {
     }
   }, [])
 
-  // Orchestrated studio focal entrance (runs once, respects prefers-reduced-motion)
+  // Orchestrated studio focal entrance (desktop only so mobile paints at 0ms without stutter)
   useGSAP(
     () => {
       if (initialEntranceDone.current) return
       initialEntranceDone.current = true
 
       const mm = gsap.matchMedia()
-      mm.add('(prefers-reduced-motion: no-preference)', () => {
+      mm.add('(min-width: 640px) and (prefers-reduced-motion: no-preference)', () => {
         const tl = gsap.timeline({ defaults: { ease: 'expo.out' } })
         tl.fromTo(
-          '[data-studio-header]',
-          { y: -10, autoAlpha: 0 },
-          { y: 0, autoAlpha: 1, duration: 0.45, clearProps: 'transform,opacity,visibility' },
-        ).fromTo(
           '[data-studio-panel]',
-          { y: 14, autoAlpha: 0 },
+          { y: 12, autoAlpha: 0 },
           {
             y: 0,
             autoAlpha: 1,
-            duration: 0.52,
-            stagger: 0.055,
+            duration: 0.44,
+            stagger: 0.045,
             clearProps: 'transform,opacity,visibility',
           },
-          '-=0.28',
         )
       })
     },
     { scope: rootRef },
   )
 
-  // Continuity transition when switching studio views
   const { contextSafe } = useGSAP(() => {}, { scope: rootRef })
 
   const switchTab = contextSafe((nextTab: ActiveTab) => {
@@ -97,13 +109,13 @@ export function DDAWorkbench(): React.JSX.Element {
     if (!prefersReduced && stageRef.current) {
       gsap.fromTo(
         stageRef.current,
-        { autoAlpha: 0.32, y: 8 },
-        { autoAlpha: 1, y: 0, duration: 0.3, ease: 'power3.out', clearProps: 'transform' },
+        { autoAlpha: 0.4, y: 6 },
+        { autoAlpha: 1, y: 0, duration: 0.24, ease: 'power2.out', clearProps: 'transform' },
       )
     }
   })
 
-  // Instant 0ms calculation + debounced Python FastAPI verification
+  // Instant 0ms calculation + fast precomputed LUT slice
   const instantResult = useMemo(
     () => evaluatePointInstant(input.hp, input.acc, input.baseDamage),
     [input.hp, input.acc, input.baseDamage],
@@ -111,8 +123,9 @@ export function DDAWorkbench(): React.JSX.Element {
 
   const sliceData = useMemo(() => evaluateSliceInstant(input.hp), [input.hp])
 
+  // Debounced Python FastAPI verification & debounced URL sync (never stalls mobile slider drag)
   useEffect(() => {
-    const timer = window.setTimeout(async () => {
+    const apiTimer = window.setTimeout(async () => {
       if (abortRef.current) abortRef.current.abort()
       const ctrl = new AbortController()
       abortRef.current = ctrl
@@ -120,12 +133,17 @@ export function DDAWorkbench(): React.JSX.Element {
       if (remote && !ctrl.signal.aborted) {
         setApiResult(remote)
       }
-    }, 110)
+    }, 180)
 
-    const nextUrl = buildShareUrl(input, activeTab)
-    window.history.replaceState(null, '', nextUrl)
+    const urlTimer = window.setTimeout(() => {
+      const nextUrl = buildShareUrl(input, activeTab)
+      window.history.replaceState(null, '', nextUrl)
+    }, 320)
 
-    return () => window.clearTimeout(timer)
+    return () => {
+      window.clearTimeout(apiTimer)
+      window.clearTimeout(urlTimer)
+    }
   }, [input, activeTab])
 
   const displayResult: InferPointResponse =
@@ -144,6 +162,12 @@ export function DDAWorkbench(): React.JSX.Element {
     const next = theme === 'dark' ? 'light' : 'dark'
     setTheme(next)
     document.documentElement.setAttribute('data-theme', next)
+    syncThemeColorMeta(next)
+    try {
+      localStorage.setItem('fuzzy-dda-theme', next)
+    } catch {
+      // Storage blocked fallback
+    }
 
     const prefersReduced =
       typeof window !== 'undefined' &&
@@ -152,8 +176,8 @@ export function DDAWorkbench(): React.JSX.Element {
     if (!prefersReduced && themeIconRef.current) {
       gsap.fromTo(
         themeIconRef.current,
-        { rotation: -40, scale: 0.82 },
-        { rotation: 0, scale: 1, duration: 0.35, ease: 'back.out(1.6)' },
+        { rotation: -35, scale: 0.85 },
+        { rotation: 0, scale: 1, duration: 0.3, ease: 'power2.out' },
       )
     }
   })
@@ -171,7 +195,7 @@ export function DDAWorkbench(): React.JSX.Element {
         gsap.fromTo(
           copyBtnRef.current,
           { scale: 0.96 },
-          { scale: 1, duration: 0.24, ease: 'power2.out' },
+          { scale: 1, duration: 0.2, ease: 'power2.out' },
         )
       }
 
@@ -185,23 +209,20 @@ export function DDAWorkbench(): React.JSX.Element {
     (hp: number, acc: number) => {
       setInput((prev) => ({ ...prev, hp, acc }))
       switchTab('sandbox')
-      window.scrollTo({ top: 0, behavior: 'smooth' })
+      window.scrollTo({ top: 0, behavior: 'auto' })
     },
     [switchTab],
   )
 
   return (
     <div ref={rootRef} className="min-h-dvh flex flex-col pb-24 sm:pb-10">
-      {/* Precision Studio Header */}
-      <header
-        data-studio-header
-        className="sticky top-0 z-30 bg-panel/85 backdrop-blur-md border-b border-line"
-      >
+      {/* Studio Header — opaque on mobile (zero backdrop-blur GPU stalls), light glass on desktop */}
+      <header className="sticky top-0 z-30 bg-panel sm:bg-panel/92 sm:backdrop-blur-sm border-b border-line">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           {/* Brand Emblem & Title */}
           <div className="flex items-center gap-3 min-w-0">
             <span
-              className="w-9 h-9 rounded-[10px] bg-recess border border-line-strong flex items-center justify-center shrink-0 shadow-insetWell"
+              className="w-9 h-9 rounded-[10px] bg-recess border border-line-strong flex items-center justify-center shrink-0"
               aria-hidden="true"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none">
@@ -233,7 +254,7 @@ export function DDAWorkbench(): React.JSX.Element {
           </div>
 
           {/* Desktop & Tablet Sliding Segmented Navigation */}
-          <nav aria-label="Menu Studio" className="hidden sm:block w-[430px] md:w-[490px] shrink-0">
+          <nav aria-label="Menu Studio" className="hidden sm:block w-[420px] md:w-[468px] shrink-0">
             <SegmentedControl
               options={NAV_OPTIONS}
               value={activeTab}
@@ -301,8 +322,8 @@ export function DDAWorkbench(): React.JSX.Element {
             <button
               type="button"
               onClick={toggleTheme}
-              aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              className="min-h-[38px] min-w-[38px] p-2 rounded-control bg-recess border border-line text-ink-secondary hover:text-ink hover:border-line-strong flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              aria-label={theme === 'dark' ? 'Beralih ke tema terang' : 'Beralih ke tema gelap'}
+              className="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-control bg-recess border border-line text-xs font-medium text-ink-secondary hover:text-ink hover:border-line-strong inline-flex items-center gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span ref={themeIconRef} className="inline-flex items-center justify-center">
                 {theme === 'dark' ? (
@@ -330,6 +351,7 @@ export function DDAWorkbench(): React.JSX.Element {
                   </svg>
                 )}
               </span>
+              <span className="hidden sm:inline">{theme === 'dark' ? 'Terang' : 'Gelap'}</span>
             </button>
           </div>
         </div>
@@ -343,14 +365,9 @@ export function DDAWorkbench(): React.JSX.Element {
       >
         {activeTab === 'sandbox' && (
           <>
-            {/* Asymmetric 12-Col Workbench: Vernier Controls (5) + Live Readout & Curve Stage (7) */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <div data-studio-panel className="lg:col-span-5 lg:sticky lg:top-20">
-                <TelemetryControls
-                  input={input}
-                  result={displayResult}
-                  onChange={updateInput}
-                />
+                <TelemetryControls input={input} result={displayResult} onChange={updateInput} />
               </div>
 
               <div className="lg:col-span-7 space-y-5">
@@ -358,9 +375,7 @@ export function DDAWorkbench(): React.JSX.Element {
                   <MethodComparison
                     result={displayResult}
                     focusedMethod={focusedMethod}
-                    onSelectMethod={(m) =>
-                      setFocusedMethod((prev) => (prev === m ? null : m))
-                    }
+                    onSelectMethod={(m) => setFocusedMethod((prev) => (prev === m ? null : m))}
                   />
                 </div>
 
@@ -375,7 +390,6 @@ export function DDAWorkbench(): React.JSX.Element {
               </div>
             </div>
 
-            {/* Unified 3x3 Rule Firing Matrix & Exact Defuzzification Proof */}
             <div id="panel-aturan" data-studio-panel className="scroll-mt-20">
               <RuleAndMathPanel result={displayResult} />
             </div>
@@ -400,10 +414,10 @@ export function DDAWorkbench(): React.JSX.Element {
         )}
       </main>
 
-      {/* Mobile Ergonomic Bottom Bar (<640px) */}
+      {/* Mobile Bottom Navigation — crisp opaque surface (zero scroll blur jank) */}
       <nav
         aria-label="Navigasi Bawah"
-        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-panel/92 backdrop-blur-md border-t border-line px-3 py-2"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-30 bg-panel border-t border-line px-3 py-2"
       >
         <SegmentedControl
           options={NAV_OPTIONS}

@@ -36,8 +36,8 @@ export const METHOD_META: Record<
     shortName: 'Mamdani',
     shortFormula: 'Agregasi MAX · Centroid 201 Titik',
     cssVar: 'var(--method-mamdani)',
-    hexDark: '#4da8da',
-    hexLight: '#0369a1',
+    hexDark: '#6ba8d6',
+    hexLight: '#1d5f8a',
     dashArray: 'none',
   },
   Tsukamoto: {
@@ -46,8 +46,8 @@ export const METHOD_META: Record<
     shortName: 'Tsukamoto',
     shortFormula: 'Monoton Linier · Rata-Rata Terbobot',
     cssVar: 'var(--method-tsukamoto)',
-    hexDark: '#e07a5f',
-    hexLight: '#b84326',
+    hexDark: '#df866d',
+    hexLight: '#ae4328',
     dashArray: '6 4',
   },
   Sugeno: {
@@ -56,8 +56,8 @@ export const METHOD_META: Record<
     shortName: 'Sugeno',
     shortFormula: 'Singleton [20, 50, 80] · Terbobot',
     cssVar: 'var(--method-sugeno)',
-    hexDark: '#e2b447',
-    hexLight: '#8a5a00',
+    hexDark: '#dfba63',
+    hexLight: '#855808',
     dashArray: '8 3 2 3',
   },
 }

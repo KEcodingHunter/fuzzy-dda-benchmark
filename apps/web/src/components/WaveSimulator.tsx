@@ -182,8 +182,8 @@ export function WaveSimulator({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-[280px]">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div className="w-full sm:w-[280px]">
               <SegmentedControl
                 options={SIM_OPTIONS}
                 value={mode}

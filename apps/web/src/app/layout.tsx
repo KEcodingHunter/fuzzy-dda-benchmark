@@ -35,7 +35,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: 'Fuzzy DDA Lab',
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
   },
   openGraph: {
     title: 'Fuzzy DDA Lab · Mamdani, Tsukamoto & Sugeno',
@@ -48,8 +48,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0A0E14',
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#14161A' },
+    { media: '(prefers-color-scheme: light)', color: '#F4F1EA' },
+  ],
 }
+
+const THEME_INIT_SCRIPT = `(function(){try{var s=localStorage.getItem('fuzzy-dda-theme');var t=(s==='light'||s==='dark')?s:(window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`
 
 export default function RootLayout({
   children,
@@ -63,6 +68,9 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
         <a
           href="#main-content"

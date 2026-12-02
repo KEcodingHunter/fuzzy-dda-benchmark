@@ -1,13 +1,9 @@
 'use client'
 
-import { useGSAP } from '@gsap/react'
-import gsap from 'gsap'
-import React, { useRef } from 'react'
+import React from 'react'
 import { FUZZY_BREAKPOINTS, QUICK_PRESETS } from '../constants'
 import type { InferPointResponse, TelemetryInputState } from '../types'
 import { AnimatedNumber } from './AnimatedNumber'
-
-gsap.registerPlugin(useGSAP)
 
 interface TelemetryControlsProps {
   input: TelemetryInputState
@@ -20,50 +16,8 @@ export function TelemetryControls({
   result,
   onChange,
 }: TelemetryControlsProps): React.JSX.Element {
-  const panelRef = useRef<HTMLElement | null>(null)
-  const hpFillRef = useRef<HTMLDivElement | null>(null)
-  const accFillRef = useRef<HTMLDivElement | null>(null)
-
   const hpRatio = Math.min(Math.max((input.hp - 1) / 99, 0), 1)
   const accRatio = Math.min(Math.max(input.acc / 100, 0), 1)
-
-  useGSAP(
-    () => {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-      const dur = prefersReduced ? 0 : 0.22
-      if (hpFillRef.current) {
-        gsap.to(hpFillRef.current, {
-          scaleX: hpRatio,
-          duration: dur,
-          ease: 'power2.out',
-          overwrite: 'auto',
-        })
-      }
-      if (accFillRef.current) {
-        gsap.to(accFillRef.current, {
-          scaleX: accRatio,
-          duration: dur,
-          ease: 'power2.out',
-          overwrite: 'auto',
-        })
-      }
-
-      const muBars = panelRef.current?.querySelectorAll<HTMLElement>('[data-mu-bar]')
-      muBars?.forEach((bar) => {
-        const target = Number(bar.dataset.muVal ?? '0')
-        gsap.to(bar, {
-          scaleX: Math.min(Math.max(target, 0), 1),
-          duration: prefersReduced ? 0 : 0.26,
-          ease: 'power3.out',
-          overwrite: 'auto',
-        })
-      })
-    },
-    { scope: panelRef, dependencies: [hpRatio, accRatio, result.fuzzification] },
-  )
 
   const clampNum = (val: string, min: number, max: number, fallback: number): number => {
     const parsed = Number(val)
@@ -80,7 +34,6 @@ export function TelemetryControls({
 
   return (
     <section
-      ref={panelRef}
       aria-labelledby="heading-telemetry-input"
       className="instrument-surface p-4 sm:p-5 space-y-5"
     >
@@ -90,9 +43,7 @@ export function TelemetryControls({
           <h2 id="heading-telemetry-input" className="text-base font-bold text-ink">
             Telemetri Pemain
           </h2>
-          <p className="text-xs text-ink-muted">
-            Geser input atau pilih profil uji
-          </p>
+          <p className="text-xs text-ink-muted">Geser input atau pilih profil uji</p>
         </div>
 
         <div className="flex items-center gap-2 bg-recess border border-line rounded-control px-2.5 py-1">
@@ -155,15 +106,14 @@ export function TelemetryControls({
           </div>
         </div>
 
-        {/* Custom Vernier Track + Native Range */}
+        {/* Thumb-locked 1:1 Vernier Track (0ms drag lag on mobile) */}
         <div className="relative flex items-center">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 h-2.5 rounded-full bg-panel border border-line overflow-hidden"
           >
             <div
-              ref={hpFillRef}
-              className="h-full w-full origin-left will-change-transform"
+              className="h-full w-full origin-left"
               style={{
                 transform: `scaleX(${hpRatio})`,
                 backgroundImage:
@@ -184,7 +134,10 @@ export function TelemetryControls({
         </div>
 
         {/* Fuzzy Breakpoint Scale */}
-        <div className="relative h-3.5 text-[10px] font-mono text-ink-muted select-none" aria-hidden="true">
+        <div
+          className="relative h-3.5 text-[10px] font-mono text-ink-muted select-none"
+          aria-hidden="true"
+        >
           <span className="absolute left-0">1</span>
           {FUZZY_BREAKPOINTS.map((bp) => (
             <span
@@ -211,7 +164,7 @@ export function TelemetryControls({
             return (
               <li
                 key={term}
-                className={`relative overflow-hidden rounded-control border px-2.5 py-1.5 transition-colors ${
+                className={`relative overflow-hidden rounded-control border px-2.5 py-1.5 ${
                   active
                     ? 'bg-panel border-line-strong text-ink'
                     : 'bg-panel/85 border-line text-ink-muted'
@@ -223,9 +176,7 @@ export function TelemetryControls({
                 </div>
                 <div className="mt-1.5 h-1 w-full rounded-full bg-recess overflow-hidden">
                   <div
-                    data-mu-bar
-                    data-mu-val={val}
-                    className="h-full w-full origin-left will-change-transform"
+                    className="h-full w-full origin-left transition-transform duration-75"
                     style={{
                       transform: `scaleX(${val})`,
                       backgroundColor: color,
@@ -280,15 +231,14 @@ export function TelemetryControls({
           </div>
         </div>
 
-        {/* Custom Vernier Track + Native Range */}
+        {/* Thumb-locked 1:1 Vernier Track */}
         <div className="relative flex items-center">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 h-2.5 rounded-full bg-panel border border-line overflow-hidden"
           >
             <div
-              ref={accFillRef}
-              className="h-full w-full origin-left will-change-transform"
+              className="h-full w-full origin-left"
               style={{
                 transform: `scaleX(${accRatio})`,
                 backgroundImage:
@@ -309,14 +259,13 @@ export function TelemetryControls({
         </div>
 
         {/* Fuzzy Breakpoint Scale */}
-        <div className="relative h-3.5 text-[10px] font-mono text-ink-muted select-none" aria-hidden="true">
+        <div
+          className="relative h-3.5 text-[10px] font-mono text-ink-muted select-none"
+          aria-hidden="true"
+        >
           <span className="absolute left-0">0</span>
           {FUZZY_BREAKPOINTS.map((bp) => (
-            <span
-              key={bp}
-              className="absolute -translate-x-1/2"
-              style={{ left: `${bp}%` }}
-            >
+            <span key={bp} className="absolute -translate-x-1/2" style={{ left: `${bp}%` }}>
               {bp}
             </span>
           ))}
@@ -336,7 +285,7 @@ export function TelemetryControls({
             return (
               <li
                 key={term}
-                className={`relative overflow-hidden rounded-control border px-2.5 py-1.5 transition-colors ${
+                className={`relative overflow-hidden rounded-control border px-2.5 py-1.5 ${
                   active
                     ? 'bg-panel border-line-strong text-ink'
                     : 'bg-panel/85 border-line text-ink-muted'
@@ -348,9 +297,7 @@ export function TelemetryControls({
                 </div>
                 <div className="mt-1.5 h-1 w-full rounded-full bg-recess overflow-hidden">
                   <div
-                    data-mu-bar
-                    data-mu-val={val}
-                    className="h-full w-full origin-left will-change-transform"
+                    className="h-full w-full origin-left transition-transform duration-75"
                     style={{
                       transform: `scaleX(${val})`,
                       backgroundColor: color,

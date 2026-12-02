@@ -4,8 +4,8 @@
   "description": "Studio kalibrasi Dynamic Difficulty Adjustment berbasis Fuzzy Mamdani, Tsukamoto, dan Sugeno Orde-Nol.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0A0E14",
-  "theme_color": "#0A0E14",
+  "background_color": "#14161A",
+  "theme_color": "#14161A",
   "icons": [
     {
       "src": "/icon.svg",

@@ -1,13 +1,10 @@
 'use client'
 
-import { useGSAP } from '@gsap/react'
 import gsap from 'gsap'
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { METHOD_META, METHOD_ORDER } from '../constants'
 import type { InferPointResponse, MethodKey, SliceResponse } from '../types'
 import { SegmentedControl, type SegmentedOption } from './SegmentedControl'
-
-gsap.registerPlugin(useGSAP)
 
 interface SliceAndAggChartProps {
   result: InferPointResponse
@@ -55,47 +52,52 @@ export function SliceAndAggChart({
   const yToPx = (y: number, yMin: number, yMax: number): number =>
     padT + plotH - ((y - yMin) / (yMax - yMin)) * plotH
 
-  // Animate centroid needles in Aggregation view & active marker in Slice view
-  useGSAP(
-    () => {
-      const prefersReduced =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      const dur = prefersReduced ? 0 : 0.34
+  // Lightweight GSAP needle glide without per-frame context teardown
+  useEffect(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const dur = prefersReduced ? 0 : 0.24
 
-      if (mode === 'aggregation') {
-        const targets: Array<[SVGGElement | null, number]> = [
-          [centroidMamRef.current, xToPx(result.methods.Mamdani.z, 0, 100)],
-          [centroidTsuRef.current, xToPx(result.methods.Tsukamoto.z, 0, 100)],
-          [centroidSugRef.current, xToPx(result.methods.Sugeno.z, 0, 100)],
-        ]
-        targets.forEach(([el, px]) => {
-          if (el) {
-            gsap.to(el, { x: px, duration: dur, ease: 'power3.out', overwrite: 'auto' })
-          }
-        })
-      }
+    if (mode === 'aggregation') {
+      const targets: Array<[SVGGElement | null, number]> = [
+        [centroidMamRef.current, xToPx(result.methods.Mamdani.z, 0, 100)],
+        [centroidTsuRef.current, xToPx(result.methods.Tsukamoto.z, 0, 100)],
+        [centroidSugRef.current, xToPx(result.methods.Sugeno.z, 0, 100)],
+      ]
+      targets.forEach(([el, px]) => {
+        if (el) {
+          gsap.to(el, { x: px, duration: dur, ease: 'power2.out', overwrite: 'auto' })
+        }
+      })
+    }
 
-      if (mode === 'slice' && activeSlicePinRef.current) {
-        gsap.to(activeSlicePinRef.current, {
-          x: xToPx(result.inputs.acc, 0, 100),
-          duration: dur,
-          ease: 'power3.out',
-          overwrite: 'auto',
-        })
-      }
-    },
-    {
-      scope: sectionRef,
-      dependencies: [
-        mode,
-        result.methods.Mamdani.z,
-        result.methods.Tsukamoto.z,
-        result.methods.Sugeno.z,
-        result.inputs.acc,
-      ],
-    },
-  )
+    if (mode === 'slice' && activeSlicePinRef.current) {
+      gsap.to(activeSlicePinRef.current, {
+        x: xToPx(result.inputs.acc, 0, 100),
+        duration: dur,
+        ease: 'power2.out',
+        overwrite: 'auto',
+      })
+    }
+  }, [
+    mode,
+    result.methods.Mamdani.z,
+    result.methods.Tsukamoto.z,
+    result.methods.Sugeno.z,
+    result.inputs.acc,
+  ])
+
+  useEffect(() => {
+    return () => {
+      gsap.killTweensOf([
+        centroidMamRef.current,
+        centroidTsuRef.current,
+        centroidSugRef.current,
+        activeSlicePinRef.current,
+      ])
+    }
+  }, [])
 
   const buildPath = (
     xs: number[],
